@@ -89,6 +89,16 @@ impl Archive {
         // Absolute, so it can never be read as a switch. Entry names never go in
         // argv either: they travel in list files (an entry may be called "-y").
         let path = &std::path::absolute(path).map_err(|e| AppError::io("archive path", e))?;
+        // 7zz reports a missing file as a generic exit 2: check first, for a clear message
+        let meta = tokio::fs::metadata(path)
+            .await
+            .map_err(|e| AppError::io("open archive", e))?;
+        if meta.is_dir() {
+            return Err(AppError::io(
+                "open archive",
+                "this is a folder, not an archive",
+            ));
+        }
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())

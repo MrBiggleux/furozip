@@ -246,7 +246,7 @@ async fn damaged_or_foreign_files_are_unreadable() {
 
 #[tokio::test]
 async fn file_name_starting_with_a_dash() {
-    // `--` ends switch parsing: an archive called "-y.7z" is a name, not -y.
+    // the path is made absolute, so an archive called "-y.7z" is a name, not -y
     let sb = Sandbox::new();
     source(&sb);
     run(&sb.root, ["a", "-bsp0", "in/x.7z", "src"], Input::Closed).assert_code(0);
@@ -255,6 +255,22 @@ async fn file_name_starting_with_a_dash() {
         names(&opened(open(&sb, "-y.7z", None).await), NodeId::ROOT),
         ["src"]
     );
+}
+
+#[tokio::test]
+async fn missing_file_or_folder_is_reported_plainly() {
+    let sb = Sandbox::new();
+    let missing = open(&sb, "nope.zip", None).await;
+    assert!(
+        matches!(&missing, Err(AppError::Io { op, detail }) if op == "open archive" && detail.contains("No such file")),
+        "{:?}",
+        missing.err()
+    );
+    std::fs::create_dir(sb.input().join("folder.zip")).unwrap();
+    assert!(matches!(
+        open(&sb, "folder.zip", None).await,
+        Err(AppError::Io { .. })
+    ));
 }
 
 #[tokio::test]
