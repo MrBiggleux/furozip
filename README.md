@@ -3,7 +3,7 @@
 A desktop archive explorer for macOS, in the spirit of 7-Zip. The name comes
 from the *furoshiki*, the Japanese wrapping cloth.
 
-> Work in progress. Step 8 of the plan: the furoshiki animation, file-type icons and polish.
+> Work in progress. Step 9 of the plan: signed and notarized releases.
 
 ## Principles
 
@@ -43,7 +43,15 @@ Adding a language: copy `src/i18n/locales/en.json` to `<code>.json` and translat
 it. The UI and the native menus pick it up; the tests check that no key is missing.
 
 - `docs/engine.md`: how 7zz actually behaves, and the decisions derived from it
+- `docs/release.md`: signing, notarization and the release workflow
 - `TESTING.md`: manual checks
+
+## Releases
+
+Pushing a `v*` tag runs `.github/workflows/release.yml` on GitHub: tests, a build
+signed with the Developer ID and the hardened runtime (`7zz` included),
+notarization of the app and the disk image, checks, and a draft release.
+`docs/release.md` lists the secrets it needs and the procedure.
 
 ## Licenses
 

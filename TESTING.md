@@ -307,6 +307,63 @@ ln -s notes.txt lien.txt && cd .. && ditto -c -k --keepParent Types Types.zip
 - [ ] VoiceOver (⌘F5) on the list, the inspector, the creation form and a job card: every
       control is announced with its name; the animations are not announced.
 
+## Step 9: signed and notarized release (macOS)
+
+Needs the secrets and a pre-release tag: see `docs/release.md`. The run in the
+Actions tab must be green; its « Verify signatures and notarization » step lists
+the authority, team and timestamp of `furozip` and `7zz`.
+
+Gatekeeper only checks files that carry the quarantine attribute, so the disk
+image must come from a browser:
+
+- [ ] On your account, download the disk image from the draft release with Safari,
+      then check the attribute and the checksum (it must match `SHA256SUMS.txt`):
+
+      ```bash
+      xattr -p com.apple.quarantine ~/Downloads/Furozip_*_aarch64.dmg
+      ```
+
+      ```bash
+      shasum -a 256 ~/Downloads/Furozip_*_aarch64.dmg
+      ```
+
+      Copy it with the Finder to `/Users/Shared` (the attribute follows).
+- [ ] Réglages Système › Utilisateurs et groupes: add a standard account and log in.
+      Open the disk image from `/Users/Shared`: it mounts without any alert. Drag
+      Furozip to Applications.
+- [ ] First launch: the only question is the usual « Furozip est une app téléchargée
+      depuis Internet. Voulez-vous vraiment l'ouvrir ? », naming Apple as having
+      checked it. No « impossible de vérifier le développeur », no trip to
+      Confidentialité et sécurité.
+- [ ] In Terminal on that account:
+
+      ```bash
+      spctl --assess --type execute --verbose=2 /Applications/Furozip.app
+      ```
+
+      says `accepted` and `source=Notarized Developer ID`;
+
+      ```bash
+      xcrun stapler validate /Applications/Furozip.app
+      ```
+
+      says `The validate action worked!`;
+
+      ```bash
+      codesign --display --verbose=2 /Applications/Furozip.app/Contents/MacOS/7zz
+      ```
+
+      shows `flags=0x10000(runtime)`, `Authority=Developer ID Application: …` and the
+      same `TeamIdentifier` as the app.
+- [ ] The app works under the hardened runtime: À propos shows 7-Zip 26.06; open a ZIP,
+      a protected 7z (password, then preview an image), extract all (the files carry
+      `com.apple.quarantine`), create a 7z with a password and open it from its card.
+- [ ] The Finder: double-click a `.zip` and a `.7z`: they open in Furozip. Drop an
+      archive on the window.
+- [ ] Wi-Fi off, on a second fresh account if you have one: the first launch is
+      accepted all the same (the ticket is stapled).
+- [ ] Back on your account, delete the test account (Utilisateurs et groupes › « − »).
+
 ## Acceptance criteria (V1)
 
 | Criterion | Where it is verified |
@@ -326,4 +383,5 @@ ln -s notes.txt lien.txt && cd .. && ditto -c -k --keepParent Types Types.zip
 | Previews never write to disk | core: `inspector_details_and_previews` (bytes read from 7zz's stdout, text cut at 256 KiB, image refused over 32 MiB); app: step 6 bis checks above |
 | Animations respect « Réduire les animations » | CSS `prefers-reduced-motion` rules for every animation; app: step 8 checks above |
 | Fully usable from the keyboard | UI: native dialogs (`useModal` gives the focus back), radios and buttons; app: step 3 to step 8 checks above |
+| Installs on a fresh account without a Gatekeeper alert | CI: `release.yml` fails unless `codesign`, `stapler` and `spctl` accept the app, `7zz` and the disk image (hardened runtime, timestamp, one team); app: step 9 checks above |
 | Everything else | added as the steps land |

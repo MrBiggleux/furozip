@@ -69,7 +69,8 @@
     "category": "Utility",
     "copyright": "© 2026 Furozip contributors. 7-Zip © Igor Pavlov.",
     "macOS": {
-      "minimumSystemVersion": "14.0"
+      "minimumSystemVersion": "14.0",
+      "hardenedRuntime": true
     },
     "fileAssociations": [
       {
