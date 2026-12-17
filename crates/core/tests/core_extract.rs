@@ -14,7 +14,9 @@ use furozip_core::archive::{Archive, Opened};
 use furozip_core::engine::{CancellationToken, Engine, Progress};
 use furozip_core::extract::{
     Conflict, ConflictChoice, Extracted, Reporter, Request, Resolution, Selection, extract,
+    needs_password,
 };
+use furozip_core::secret::Password;
 use furozip_core::staging::Journal;
 use furozip_core::tree::{NodeId, RowKind};
 
@@ -126,6 +128,17 @@ async fn extract_to(
     reporter: &mut Script,
     cancel: &CancellationToken,
 ) -> furozip_core::Result<Extracted> {
+    extract_with(sb, archive, selection, None, reporter, cancel).await
+}
+
+async fn extract_with(
+    sb: &Sandbox,
+    archive: &Archive,
+    selection: Selection,
+    password: Option<&Password>,
+    reporter: &mut Script,
+    cancel: &CancellationToken,
+) -> furozip_core::Result<Extracted> {
     let journal = Journal::new(sb.root.join("state/staging.txt"));
     let result = extract(
         &engine(sb),
@@ -133,7 +146,7 @@ async fn extract_to(
             archive,
             selection,
             destination: &sb.dest(),
-            password: None,
+            password,
         },
         &journal,
         reporter,
@@ -610,9 +623,9 @@ async fn compressed_tarballs_extract_through_the_pipeline() {
 }
 
 #[tokio::test]
-async fn encrypted_content_without_a_password_is_reported() {
+async fn encrypted_content_asks_for_the_password_before_writing() {
     let sb = Sandbox::new();
-    files(&sb, &[("secret/a.txt", "a")]);
+    files(&sb, &[("secret/a.txt", "a"), ("secret/b.txt", "bb")]);
     run(
         &sb.root.join("files"),
         ["a", "-bsp0", "-p", "../in/e.7z", "secret"],
@@ -621,8 +634,9 @@ async fn encrypted_content_without_a_password_is_reported() {
     .assert_code(0);
     let archive = open(&sb, "e.7z").await;
     assert!(archive.content_encrypted);
+    assert!(needs_password(&archive, &Selection::All));
 
-    let result = extract_to(
+    let without = extract_to(
         &sb,
         &archive,
         Selection::All,
@@ -630,8 +644,107 @@ async fn encrypted_content_without_a_password_is_reported() {
         &CancellationToken::new(),
     )
     .await;
-    assert_eq!(result.unwrap_err(), AppError::PasswordRequired);
+    assert_eq!(without.unwrap_err(), AppError::PasswordRequired);
     assert_eq!(std::fs::read_dir(sb.dest()).unwrap().count(), 0);
+
+    let wrong = Password::new("nope".into()).unwrap();
+    let result = extract_with(
+        &sb,
+        &archive,
+        Selection::All,
+        Some(&wrong),
+        &mut Script::default(),
+        &CancellationToken::new(),
+    )
+    .await;
+    assert_eq!(result.unwrap_err(), AppError::WrongPasswordOrCorrupt);
+    assert_eq!(
+        std::fs::read_dir(sb.dest()).unwrap().count(),
+        0,
+        "nothing written with a wrong password"
+    );
+
+    let right = Password::new("pw".into()).unwrap();
+    let done = extract_with(
+        &sb,
+        &archive,
+        Selection::All,
+        Some(&right),
+        &mut Script::default(),
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(done.written, 2);
+    assert_eq!(read(sb.dest().join("secret/b.txt")), "bb");
+}
+
+#[tokio::test]
+async fn plain_entries_of_a_partly_encrypted_archive_need_no_password() {
+    let sb = Sandbox::new();
+    files(&sb, &[("plain.txt", "p"), ("locked.txt", "l")]);
+    archive_files(&sb, "../in/mixed.zip", &["plain.txt"]);
+    run(
+        &sb.root.join("files"),
+        ["a", "-bsp0", "-p", "../in/mixed.zip", "locked.txt"],
+        Input::Password("pw"),
+    )
+    .assert_code(0);
+    let archive = open(&sb, "mixed.zip").await;
+    let plain = entries(&archive, "", &["plain.txt"]);
+    assert!(!needs_password(&archive, &plain));
+    assert!(needs_password(
+        &archive,
+        &entries(&archive, "", &["locked.txt"])
+    ));
+    assert!(needs_password(&archive, &Selection::All));
+
+    let done = extract_to(
+        &sb,
+        &archive,
+        plain,
+        &mut Script::default(),
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(done.written, 1);
+    assert_eq!(read(sb.dest().join("plain.txt")), "p");
+}
+
+#[tokio::test]
+async fn hidden_names_always_need_the_password() {
+    let sb = Sandbox::new();
+    files(&sb, &[("a.txt", "a")]);
+    run(
+        &sb.root.join("files"),
+        ["a", "-bsp0", "-p", "-mhe=on", "../in/h.7z", "a.txt"],
+        Input::Password("pw"),
+    )
+    .assert_code(0);
+    let password = Password::new("pw".into()).unwrap();
+    let Ok(Opened::Open(archive)) = Archive::open(
+        &engine(&sb),
+        &sb.input().join("h.7z"),
+        Some(&password),
+        None,
+    )
+    .await
+    else {
+        panic!("not opened");
+    };
+    assert!(needs_password(&archive, &entries(&archive, "", &["a.txt"])));
+    let done = extract_with(
+        &sb,
+        &archive,
+        Selection::All,
+        Some(&password),
+        &mut Script::default(),
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(done.written, 1);
 }
 
 /// Archive Utility does the same: Gatekeeper must still check what came out

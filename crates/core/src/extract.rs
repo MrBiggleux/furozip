@@ -146,6 +146,10 @@ pub async fn extract(
             (*base, nodes)
         }
     };
+    // asked before anything is written, rather than read from a failing 7zz
+    if request.password.is_none() && needs_password(archive, &request.selection) {
+        return Err(AppError::PasswordRequired);
+    }
 
     let needed: u64 = if nodes.is_empty() {
         tree.node(NodeId::ROOT).size.unwrap_or(0)
@@ -205,6 +209,24 @@ pub async fn extract(
         top_level,
     })
     // `staging` dropped here: whatever was skipped goes with it
+}
+
+/// Whether extracting `selection` reads encrypted data. A selection of plain
+/// files from a partly encrypted archive needs no password.
+pub fn needs_password(archive: &Archive, selection: &Selection) -> bool {
+    if archive.names_hidden {
+        return true;
+    }
+    if !archive.content_encrypted {
+        return false;
+    }
+    match selection {
+        Selection::All => true,
+        Selection::Entries { base, nodes } => top_level(&archive.tree, *base, nodes)
+            .into_iter()
+            .flat_map(|id| archive.tree.subtree(id))
+            .any(|id| archive.tree.node(id).encrypted),
+    }
 }
 
 /// The selected nodes that lie under `base`, without those already brought in

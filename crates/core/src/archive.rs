@@ -185,6 +185,67 @@ impl Archive {
         })))
     }
 
+    /// Checks a password against the content, for an archive whose names are
+    /// visible: 7zz tests the smallest encrypted file (`t` decompresses it and
+    /// checks its CRC, so a ZipCrypto header that matches by chance is caught).
+    pub async fn check_password(
+        &self,
+        engine: &Engine,
+        password: &Password,
+        cancel: Option<&CancellationToken>,
+    ) -> Result<()> {
+        password.validate()?;
+        // prefer a file with data: an empty one proves little
+        let probe = self
+            .tree
+            .entries()
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|id| {
+                let n = self.tree.node(*id);
+                n.encrypted && n.kind == EntryKind::File
+            })
+            .min_by_key(|id| match self.tree.node(*id).size {
+                Some(0) => u64::MAX - 1,
+                Some(size) => size,
+                None => u64::MAX,
+            });
+        let Some(probe) = probe else {
+            return Ok(());
+        };
+        let name = self.tree.raw_path(probe);
+        let below = [name.as_slice(), b"/"].concat();
+        let include = engine.list_file([name.as_slice()])?;
+        let exclude = engine.list_file([below.as_slice()])?;
+        let args: Vec<OsString> = vec![
+            "t".into(),
+            "-bso1".into(),
+            "-bse2".into(),
+            "-bsp0".into(),
+            "-spd".into(),
+            "-scsUTF-8".into(),
+            exclude.exclude_arg(),
+            self.path.clone().into(),
+            include.include_arg(),
+        ];
+        let out = engine
+            .run(
+                &args,
+                RunOptions {
+                    password: Some(password),
+                    cancel,
+                    ..Default::default()
+                },
+            )
+            .await?;
+        match out.status {
+            Status::Ok | Status::Warning(_) => Ok(()),
+            Status::NeedsPassword => Err(AppError::WrongPasswordOrCorrupt),
+            Status::Failed(e) => Err(e),
+        }
+    }
+
     pub fn summary(&self) -> ArchiveSummary {
         let root = self.tree.node(NodeId::ROOT);
         ArchiveSummary {

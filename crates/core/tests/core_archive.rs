@@ -158,6 +158,44 @@ async fn visible_names_with_encrypted_content_open_without_password() {
     );
 }
 
+/// Visible names, encrypted content: the password given at the first
+/// extraction is checked on the smallest encrypted file, for every cipher.
+#[tokio::test]
+async fn content_passwords_are_checked_before_use() {
+    let sb = Sandbox::new();
+    source(&sb);
+    std::fs::write(sb.root.join("src/big.txt"), "x".repeat(200_000)).unwrap();
+    for (name, extra) in [
+        ("zipcrypto.zip", None),
+        ("aes.zip", Some("-mem=AES256")),
+        ("content.7z", None),
+    ] {
+        let mut args = vec!["a", "-bsp0", "-p"];
+        args.extend(extra);
+        let target = format!("in/{name}");
+        args.extend([target.as_str(), "src"]);
+        run(&sb.root, args, Input::Password("ascii only")).assert_code(0);
+
+        let archive = opened(open(&sb, name, None).await);
+        assert!(archive.content_encrypted, "{name}");
+        let engine = engine(&sb);
+        for wrong in ["ascii onlY", "x", "ascii only "] {
+            let wrong = Password::new(wrong.into()).unwrap();
+            assert_eq!(
+                archive.check_password(&engine, &wrong, None).await,
+                Err(AppError::WrongPasswordOrCorrupt),
+                "{name} accepted {wrong:?}"
+            );
+        }
+        let right = Password::new("ascii only".into()).unwrap();
+        assert_eq!(
+            archive.check_password(&engine, &right, None).await,
+            Ok(()),
+            "{name}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn compressed_tarballs_are_traversed() {
     let sb = Sandbox::new();

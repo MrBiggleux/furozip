@@ -155,6 +155,26 @@ conditions of step 5 below.
   each conflict (Replace, Keep Both as `name 2.ext`, Skip; a folder is never replaced by a
   file).
 
+## Decisions for step 6 (passwords)
+
+- **Hidden names.** `l -slt` with the password on stdin. A refusal leaves the archive
+  locked; the user tries again without reopening it.
+- **Visible names, encrypted content.** The password is asked at the first extraction or
+  opening that reads encrypted data, before the folder panel, and checked with
+  `t -bso1 -bse2 -bsp0 -spd -scsUTF-8 -x@<file>/ <archive> @<file>` on the smallest
+  encrypted file that has data. `t` decompresses and checks the CRC: a wrong ZipCrypto
+  password, which passes the one-byte header check once in 256, is still caught
+  (`content_passwords_are_checked_before_use`). Plain entries of a partly encrypted
+  archive extract without a password.
+- **Where it lives.** In the Rust session, as an `Arc<Password>` shared with a running job;
+  wiped (`SecretString`) when another archive replaces it and at quit. Never written to a
+  file, a log or argv.
+- **What remains.** The web view holds the typed text in its `<input>` until it is sent;
+  the field is emptied at once, and React state never holds it. A JavaScript string cannot
+  be wiped, and the IPC goes through serialised buffers on both sides: those copies last
+  until the garbage collector and the allocator reuse the memory. This is the limit of a
+  web view, and the reason the password is sent once per session and not per operation.
+
 ## Open points and alternatives
 
 | Point | Status | Plan |
