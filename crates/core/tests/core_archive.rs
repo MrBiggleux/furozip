@@ -196,6 +196,125 @@ async fn content_passwords_are_checked_before_use() {
     }
 }
 
+/// The inspector: details of one entry, totals of a selection, previews read
+/// into memory (encrypted, piped, cut short).
+#[tokio::test]
+async fn inspector_details_and_previews() {
+    use furozip_core::inspect::{self, PreviewKind, TEXT_LIMIT};
+    use furozip_core::tree::RowKind;
+
+    let sb = Sandbox::new();
+    source(&sb);
+    // a tiny valid PNG (1×1)
+    let png: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0,
+        0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1F, 0x15, 0xC4, 0x89, 0, 0, 0, 10, 0x49, 0x44, 0x41,
+        0x54, 0x78, 0x9C, 0x63, 0, 1, 0, 0, 5, 0, 1, 0x0D, 0x0A, 0x2D, 0xB4, 0, 0, 0, 0, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+    std::fs::write(sb.root.join("src/dot.png"), png).unwrap();
+    let long = "ligne accentuée\n".repeat(30_000);
+    std::fs::write(sb.root.join("src/long.txt"), &long).unwrap();
+    run(&sb.root, ["a", "-bsp0", "in/x.zip", "src"], Input::Closed).assert_code(0);
+    run(
+        &sb.root,
+        ["a", "-bsp0", "-ttar", "in/x.tar", "src"],
+        Input::Closed,
+    )
+    .assert_code(0);
+    run(
+        &sb.root.join("in"),
+        ["a", "-bsp0", "-tgzip", "x.tar.gz", "x.tar"],
+        Input::Closed,
+    )
+    .assert_code(0);
+    run(
+        &sb.root,
+        ["a", "-bsp0", "-p", "-mem=AES256", "in/locked.zip", "src"],
+        Input::Password("ascii only"),
+    )
+    .assert_code(0);
+    let engine = engine(&sb);
+
+    for name in ["x.zip", "x.tar.gz"] {
+        let archive = opened(open(&sb, name, None).await);
+        let src = child(&archive, NodeId::ROOT, "src");
+        let dot = child(&archive, src, "dot.png");
+        let details = inspect::details(&archive, dot, false);
+        assert_eq!(
+            (details.kind, details.folder.as_str()),
+            (RowKind::File, "src")
+        );
+        assert_eq!(
+            details.preview,
+            PreviewKind::Image {
+                mime: "image/png".into()
+            }
+        );
+        // TAR stores no checksum per file
+        assert_eq!(details.crc.is_some(), name == "x.zip", "{name}: CRC");
+        let bytes = archive
+            .read_preview(&engine, dot, None, None)
+            .await
+            .unwrap();
+        assert_eq!(bytes, png, "{name}");
+
+        let text = child(&archive, src, "long.txt");
+        assert_eq!(
+            inspect::preview_kind(&archive, text, false),
+            PreviewKind::Text { truncated: true }
+        );
+        let start = archive
+            .read_preview(&engine, text, None, None)
+            .await
+            .unwrap();
+        assert_eq!(start.len() as u64, TEXT_LIMIT, "{name}: cut at the limit");
+        assert!(long.as_bytes().starts_with(&start));
+
+        let folder = inspect::details(&archive, src, false);
+        assert_eq!(folder.kind, RowKind::Dir);
+        let contents = folder.contents.unwrap();
+        assert_eq!((contents.files, contents.folders), (6, 1));
+        assert_eq!(folder.preview, PreviewKind::None);
+    }
+
+    let archive = opened(open(&sb, "x.zip", None).await);
+    let src = child(&archive, NodeId::ROOT, "src");
+    let dir = child(&archive, src, "dir");
+    // a folder and a file inside it, as a search can select them: counted once
+    let inside = child(&archive, dir, "file2.txt");
+    let summary = inspect::summary(&archive.tree, &[dir, inside]);
+    assert_eq!(summary.items, 2);
+    assert_eq!((summary.contents.files, summary.contents.folders), (3, 1));
+    assert_eq!(summary.size, 4);
+
+    let locked = opened(open(&sb, "locked.zip", None).await);
+    let src = child(&locked, NodeId::ROOT, "src");
+    let dot = child(&locked, src, "dot.png");
+    assert_eq!(
+        inspect::preview_kind(&locked, dot, false),
+        PreviewKind::Locked
+    );
+    assert_eq!(
+        locked.read_preview(&engine, dot, None, None).await,
+        Err(AppError::PasswordRequired)
+    );
+    let password = Password::new("ascii only".into()).unwrap();
+    assert_eq!(
+        locked
+            .read_preview(&engine, dot, Some(&password), None)
+            .await
+            .unwrap(),
+        png
+    );
+    assert!(
+        inspect::details(&locked, dot, false)
+            .method
+            .unwrap()
+            .contains("AES")
+    );
+}
+
 #[tokio::test]
 async fn compressed_tarballs_are_traversed() {
     let sb = Sandbox::new();

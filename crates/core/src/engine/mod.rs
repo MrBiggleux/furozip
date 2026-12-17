@@ -40,6 +40,9 @@ pub struct RunOptions<'a> {
     pub piped_from: Option<&'a Path>,
     pub progress: Option<&'a mut (dyn FnMut(Progress) + Send)>,
     pub cancel: Option<&'a CancellationToken>,
+    /// Keep at most this many bytes of stdout, then close the pipe: 7zz stops
+    /// on the broken pipe. For previews, whatever size the archive claims.
+    pub stdout_limit: Option<usize>,
 }
 
 #[derive(Debug)]
@@ -51,6 +54,9 @@ pub struct Output {
     /// Piped runs: the decompressing side failed, so the source is damaged
     /// (`status` is then `Unreadable`, whatever the tar side said).
     pub upstream_failed: bool,
+    /// `stdout_limit` was reached: `stdout` is cut there, and `status` is `Ok`
+    /// (7zz's own complaint about the closed pipe means nothing).
+    pub truncated: bool,
 }
 
 /// A list file for `@file` / `-x@file`, deleted when dropped.
@@ -170,6 +176,10 @@ impl Engine {
         }
 
         let mut child = cmd.spawn().map_err(io)?;
+        // The command still holds our copy of the pipe from the decompressor:
+        // closed now, so the decompressor sees a broken pipe if this side stops
+        // reading early (`stdout_limit`) instead of waiting forever.
+        drop(cmd);
         if let Some(mut stdin) = child.stdin.take() {
             if let Some(password) = opts.password {
                 let line = password.stdin_line();
@@ -183,18 +193,21 @@ impl Engine {
             drop(stdin); // always closed: a prompt can never wait for input
         }
 
-        let mut stdout = child.stdout.take().expect("piped stdout");
+        let stdout = child.stdout.take().expect("piped stdout");
+        let limit = opts.stdout_limit.unwrap_or(usize::MAX);
         let mut stderr = child.stderr.take().expect("piped stderr");
         let mut outer_stderr = outer.as_mut().and_then(|o| o.stderr.take());
         let progress = opts.progress.take();
 
         let finished = {
             let work = async {
-                let read_out = async {
+                let read_out = async move {
+                    let mut stdout = stdout;
                     let mut all = Vec::new();
                     let mut chunk = vec![0u8; 64 * 1024];
                     let mut parser = ProgressParser::default();
                     let mut progress = progress;
+                    let mut truncated = false;
                     loop {
                         let n = stdout.read(&mut chunk).await?;
                         if n == 0 {
@@ -204,11 +217,16 @@ impl Engine {
                             parser.feed(&chunk[..n], &mut *cb);
                         }
                         all.extend_from_slice(&chunk[..n]);
+                        if all.len() > limit {
+                            all.truncate(limit);
+                            truncated = true;
+                            break; // `stdout` dropped: 7zz gets a broken pipe and exits
+                        }
                     }
                     if let Some(cb) = progress {
                         parser.finish(&mut *cb);
                     }
-                    Ok::<_, std::io::Error>(all)
+                    Ok::<_, std::io::Error>((all, truncated))
                 };
                 let read_err = async {
                     let mut all = Vec::new();
@@ -246,9 +264,19 @@ impl Engine {
             }
             return Err(AppError::Cancelled);
         };
-        let (stdout, stderr, status, outer_status, outer_err) = done.map_err(io)?;
+        let ((stdout, truncated), stderr, status, outer_status, outer_err) = done.map_err(io)?;
         let code = status.code().unwrap_or(-1);
         let stderr = String::from_utf8_lossy(&stderr).into_owned();
+        if truncated {
+            return Ok(Output {
+                status: Status::Ok,
+                code,
+                stdout,
+                stderr,
+                upstream_failed: false,
+                truncated,
+            });
+        }
         let mut verdict = diagnose(code, &stdout, &stderr);
         // A damaged tarball shows on the decompressing side; the tar side may
         // succeed or fail confusingly (docs/engine.md, row 25).
@@ -263,6 +291,7 @@ impl Engine {
             stdout,
             stderr,
             upstream_failed,
+            truncated,
         })
     }
 }

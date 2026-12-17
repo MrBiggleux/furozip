@@ -202,6 +202,9 @@ mod tests {
             cipher: Cipher::None,
             link: link.map(|l| l.as_bytes().to_vec()),
             hardlink: hardlink.map(|l| l.as_bytes().to_vec()),
+            method: None,
+            crc: None,
+            mode: None,
         }
     }
 

@@ -6,6 +6,7 @@
 //! - [`safety`] refuses archives that would write outside their destination;
 //! - [`archive`] ties them together to open an archive;
 //! - [`extract`] writes entries out, through a [`staging`] folder;
+//! - [`inspect`] describes entries and reads previews into memory;
 //! - [`temp`] owns the private temporary folder.
 //!
 //! Types that cross into the UI derive `ts_rs::TS`: `cargo test` writes their
@@ -17,6 +18,7 @@ pub mod archive;
 pub mod engine;
 pub mod error;
 pub mod extract;
+pub mod inspect;
 pub mod listing;
 pub mod names;
 pub mod safety;

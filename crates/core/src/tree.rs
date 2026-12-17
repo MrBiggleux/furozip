@@ -47,11 +47,19 @@ pub struct Node {
     pub legacy: bool,
     pub link: Option<Box<[u8]>>,
     pub hardlink: Option<Box<[u8]>>,
+    /// Index into [`Tree::method`]'s table; 0 when not listed. A few distinct
+    /// methods are shared by thousands of entries.
+    pub method: u16,
+    pub crc: Option<u32>,
+    /// Unix permission bits.
+    pub mode: Option<u16>,
     pub children: Vec<NodeId>,
 }
 
 pub struct Tree {
     nodes: Vec<Node>,
+    /// Distinct `Method` values; index 0 is "none".
+    methods: Vec<Box<str>>,
     /// Node of each listing entry, in archive order (`None` for skipped entries).
     entries: Vec<Option<NodeId>>,
 }
@@ -108,6 +116,17 @@ pub struct Row {
     pub location: Option<String>,
 }
 
+/// A folder in the sidebar tree.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct Folder {
+    pub id: NodeId,
+    pub name: String,
+    /// Shows a disclosure triangle.
+    pub has_folders: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[ts(export)]
 pub struct Crumb {
@@ -121,8 +140,10 @@ impl Tree {
     pub fn build(listing: &Listing, fallback_name: &str) -> Tree {
         let mut tree = Tree {
             nodes: Vec::with_capacity(listing.entries.len() + 1),
+            methods: vec!["".into()],
             entries: Vec::new(),
         };
+        let mut methods: HashMap<&str, u16> = HashMap::new();
         tree.nodes.push(Node {
             parent: NodeId::ROOT,
             name: "".into(),
@@ -138,6 +159,9 @@ impl Tree {
             legacy: false,
             link: None,
             hardlink: None,
+            method: 0,
+            crc: None,
+            mode: None,
             children: Vec::new(),
         });
         // (parent, component) -> directory node; borrows names from the listing
@@ -174,7 +198,18 @@ impl Tree {
                 }
                 (kind, _) => tree.push(parent, last, kind, false),
             };
+            let method = entry.method.as_deref().map_or(0, |method| {
+                let table = &mut tree.methods;
+                // beyond u16::MAX distinct methods (never seen), the rest show none
+                *methods.entry(method).or_insert_with(|| {
+                    u16::try_from(table.len()).map_or(0, |i| {
+                        table.push(method.into());
+                        i
+                    })
+                })
+            });
             let node = &mut tree.nodes[id.0 as usize];
+            node.method = method;
             node.implicit = false;
             node.modified = entry.modified;
             node.encrypted = entry.encrypted;
@@ -184,6 +219,8 @@ impl Tree {
             }
             node.link = entry.link.as_deref().map(Into::into);
             node.hardlink = entry.hardlink.as_deref().map(Into::into);
+            node.crc = entry.crc;
+            node.mode = entry.mode;
             if parts.join(&b'/') != path {
                 node.listed = Some(path.into());
             }
@@ -211,6 +248,9 @@ impl Tree {
             legacy,
             link: None,
             hardlink: None,
+            method: 0,
+            crc: None,
+            mode: None,
             children: Vec::new(),
         });
         self.nodes[parent.0 as usize].children.push(id);
@@ -235,6 +275,14 @@ impl Tree {
                 node.size = Some(size);
                 node.packed = Some(packed);
             }
+        }
+    }
+
+    /// The `Method` of a node as listed, if any.
+    pub fn method(&self, id: NodeId) -> Option<&str> {
+        match self.node(id).method {
+            0 => None,
+            i => self.methods.get(i as usize).map(|m| &**m),
         }
     }
 
@@ -350,6 +398,26 @@ impl Tree {
         dirs_first.then(if sort.descending { ord.reverse() } else { ord })
     }
 
+    /// The folders directly inside `dir`, by name; empty for anything else.
+    pub fn folders(&self, dir: NodeId) -> Vec<Folder> {
+        let Some(node) = self.get(dir).filter(|n| n.kind == EntryKind::Dir) else {
+            return Vec::new();
+        };
+        let is_dir = |id: &NodeId| self.node(*id).kind == EntryKind::Dir;
+        let mut ids: Vec<NodeId> = node.children.iter().copied().filter(is_dir).collect();
+        ids.sort_unstable_by(|a, b| self.compare(*a, *b, Sort::default()));
+        ids.into_iter()
+            .map(|id| {
+                let node = self.node(id);
+                Folder {
+                    id,
+                    name: node.name.to_string(),
+                    has_folders: node.children.iter().any(is_dir),
+                }
+            })
+            .collect()
+    }
+
     /// Rows for a slice of a list built from `dir`.
     pub fn rows(&self, dir: NodeId, ids: &[NodeId]) -> Vec<Row> {
         ids.iter()
@@ -406,6 +474,9 @@ mod tests {
             cipher: Cipher::None,
             link: None,
             hardlink: None,
+            method: None,
+            crc: None,
+            mode: None,
         }
     }
 
@@ -521,6 +592,28 @@ mod tests {
             names(&tree, &tree.list(NodeId::ROOT, Sort::default(), None)),
             ["x.tar"]
         );
+    }
+
+    #[test]
+    fn folders_for_the_sidebar() {
+        let tree = sample();
+        let names = |dir| {
+            tree.folders(dir)
+                .into_iter()
+                .map(|f| (f.name, f.has_folders))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(NodeId::ROOT),
+            [("docs".to_owned(), true), ("weird".to_owned(), false)]
+        );
+        let docs = tree.folders(NodeId::ROOT)[0].id;
+        assert_eq!(names(docs), [("Été".to_owned(), false)]);
+        let file = tree
+            .ids()
+            .find(|id| tree.node(*id).kind != EntryKind::Dir)
+            .unwrap();
+        assert!(names(file).is_empty());
     }
 
     #[test]

@@ -54,6 +54,11 @@ pub struct RawEntry {
     pub link: Option<Vec<u8>>,
     /// Hard link target, root-relative (TAR).
     pub hardlink: Option<Vec<u8>>,
+    /// `Method` as listed ("Deflate", "LZMA2:24", "AES-256 Deflate"…), for display.
+    pub method: Option<String>,
+    pub crc: Option<u32>,
+    /// Unix permission bits (`0o7777` at most), from `Mode` or `Attributes`.
+    pub mode: Option<u16>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +82,8 @@ struct Fields {
     mode: Option<Vec<u8>>,
     encrypted: bool,
     cipher: Cipher,
+    method: Option<Vec<u8>>,
+    crc: Option<u32>,
     link: Option<Vec<u8>>,
     hardlink: Option<Vec<u8>>,
     any: bool,
@@ -169,7 +176,15 @@ impl Fields {
             b"Attributes" => self.attributes = non_empty(),
             b"Mode" => self.mode = non_empty(),
             b"Encrypted" => self.encrypted = value == b"+",
-            b"Method" => self.cipher = cipher(value),
+            b"Method" => {
+                self.cipher = cipher(value);
+                self.method = non_empty();
+            }
+            b"CRC" => {
+                self.crc = std::str::from_utf8(value)
+                    .ok()
+                    .and_then(|v| u32::from_str_radix(v, 16).ok());
+            }
             b"Symbolic Link" => {
                 self.link = non_empty();
                 self.last = Some(Key::Link);
@@ -198,7 +213,8 @@ impl Fields {
 }
 
 fn finish(f: Fields) -> RawEntry {
-    let unix = unix_mode(f.mode.as_deref()).or_else(|| unix_mode(f.attributes.as_deref()));
+    let token = unix_token(f.mode.as_deref()).or_else(|| unix_token(f.attributes.as_deref()));
+    let unix = token.map(|t| t[0]);
     let windows_dir = f
         .attributes
         .as_deref()
@@ -223,15 +239,41 @@ fn finish(f: Fields) -> RawEntry {
         cipher: f.cipher,
         link: f.link,
         hardlink: f.hardlink,
+        method: f.method.map(|m| String::from_utf8_lossy(&m).into_owned()),
+        crc: f.crc,
+        mode: token.map(permissions),
     }
 }
 
-/// File type letter of a `drwxr-xr-x`-style token inside `Mode` or `Attributes`.
-fn unix_mode(field: Option<&[u8]>) -> Option<u8> {
-    field?.split(|b| *b == b' ').find_map(|token| {
-        let perms_ok = token.len() == 10 && token[1..].iter().all(|b| b"rwxsStT-".contains(b));
-        perms_ok.then(|| token[0])
-    })
+/// The `drwxr-xr-x`-style token inside `Mode` or `Attributes`.
+fn unix_token(field: Option<&[u8]>) -> Option<&[u8]> {
+    field?
+        .split(|b| *b == b' ')
+        .find(|token| token.len() == 10 && token[1..].iter().all(|b| b"rwxsStT-".contains(b)))
+}
+
+/// `-rwsr-xr-T` → `0o5755`.
+fn permissions(token: &[u8]) -> u16 {
+    let mut mode = 0u16;
+    for (i, c) in token[1..].iter().enumerate() {
+        let bit = 1 << (8 - i);
+        match c {
+            b'r' | b'w' | b'x' => mode |= bit,
+            b's' | b't' => mode |= bit | special(i),
+            b'S' | b'T' => mode |= special(i),
+            _ => {}
+        }
+    }
+    mode
+}
+
+/// setuid, setgid or sticky, by the position of the execute letter it replaces.
+fn special(position: usize) -> u16 {
+    match position {
+        2 => 0o4000,
+        5 => 0o2000,
+        _ => 0o1000,
+    }
 }
 
 fn number(value: &[u8]) -> Option<u64> {
@@ -298,6 +340,23 @@ mod tests {
         assert!(file.encrypted);
         assert_eq!(file.cipher, Cipher::Aes);
         assert_eq!(file.modified, dir.modified);
+        assert_eq!(file.method.as_deref(), Some("LZMA2:12 7zAES:19"));
+        assert_eq!(file.mode, Some(0o644));
+        assert_eq!(
+            (dir.method.as_deref(), dir.crc, dir.mode),
+            (None, None, Some(0o755))
+        );
+    }
+
+    #[test]
+    fn details_for_the_inspector() {
+        let out = b"--\nType = zip\n----------\nPath = a\nCRC = 1A2b3C4D\nMethod = Deflate\nAttributes = A -rwsr-x--T\n\n";
+        let e = &parse(out).unwrap().entries[0];
+        assert_eq!(e.crc, Some(0x1A2B_3C4D));
+        assert_eq!(e.method.as_deref(), Some("Deflate"));
+        assert_eq!(e.mode, Some(0o5750));
+        assert_eq!(permissions(b"drwxr-sr-x"), 0o2755);
+        assert_eq!(permissions(b"-rw-r--r--"), 0o644);
     }
 
     #[test]

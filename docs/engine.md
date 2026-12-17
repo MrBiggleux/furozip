@@ -175,6 +175,24 @@ conditions of step 5 below.
   until the garbage collector and the allocator reuse the memory. This is the limit of a
   web view, and the reason the password is sent once per session and not per operation.
 
+## Decisions for step 6 bis (inspector and previews)
+
+- **Details.** The listing already holds everything the inspector shows: `Method`, `CRC`
+  (eight hex digits; TAR stores none) and the Unix mode from `Attributes` or `Mode`
+  (`s`/`S`/`t`/`T` included). The tree keeps them per node; method names are interned, so
+  100 000 entries share a handful of strings.
+- **Previews in memory.** `x -so -bsp0 -bse2 -spd -scsUTF-8 -x@<file>/ <archive> @<file>`
+  (or `-si -ttar` after the decompressor for `.tar.gz` and its kin). Nothing is written to
+  disk: Rust reads stdout, and the web view receives the bytes as an `ArrayBuffer`
+  (`tauri::ipc::Response`), shown through a `blob:` URL (the only CSP addition).
+- **Limits.** Text is cut at 256 KiB: Rust stops reading and kills 7zz once it has enough.
+  Images are announced up to 32 MiB; one that turns out larger is refused. A newer
+  preview cancels the previous one.
+- **A hang found and fixed.** The `Command` used to start 7zz kept its own copy of the
+  pipe between the decompressor and 7zz. When 7zz was stopped early, the decompressor
+  never saw the pipe close and waited forever. The `Command` is now dropped right after
+  `spawn`, so the only open end is the child's.
+
 ## Open points and alternatives
 
 | Point | Status | Plan |
