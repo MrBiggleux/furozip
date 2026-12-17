@@ -3,7 +3,7 @@ import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { ChevronIcon, FolderIcon } from "../../components/Icons";
 import { useT } from "../../i18n";
 import { commands, type Crumb, type Folder, type NodeId } from "../../ipc";
-import { flatten, missing, ROOT, treeKey } from "./folderTree";
+import { flatten, missing, ROOT, treeKey } from "./treeRows";
 
 const ROW = 24;
 

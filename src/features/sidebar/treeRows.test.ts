@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Folder } from "../../ipc";
-import { flatten, missing, ROOT, treeKey } from "./folderTree";
+import { flatten, missing, ROOT, treeKey } from "./treeRows";
 
 const f = (id: number, name: string, hasFolders = false): Folder => ({ id, name, hasFolders });
 const children = new Map<number, Folder[]>([
