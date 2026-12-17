@@ -35,6 +35,10 @@ pub enum AppError {
     #[error("unsafe entries: {}", entries.len())]
     UnsafeEntries { entries: Vec<UnsafeEntry> },
 
+    /// The entries to extract are encrypted and no password was given.
+    #[error("password required")]
+    PasswordRequired,
+
     /// A password 7zz cannot use: line breaks, or non-ASCII for ZIP.
     #[error("unusable password")]
     InvalidPassword,

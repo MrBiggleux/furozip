@@ -3,6 +3,7 @@
 //! update both together when 7zz is upgraded.
 
 use crate::error::AppError;
+use crate::safety::{UnsafeEntry, UnsafeReason};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Status {
@@ -34,6 +35,19 @@ pub fn diagnose(code: i32, stdout: &[u8], stderr: &str) -> Status {
 }
 
 fn classify(all: &str, stderr: &str) -> AppError {
+    // 7zz's own link check (docs/engine.md, "What 7zz does with hostile
+    // entries"): reported as what it is, not as an engine failure
+    let dangerous: Vec<UnsafeEntry> = stderr
+        .lines()
+        .filter_map(|l| l.split_once("Dangerous link path was ignored : "))
+        .map(|(_, rest)| UnsafeEntry {
+            path: rest.split(" : ").next().unwrap_or(rest).trim().to_owned(),
+            reason: UnsafeReason::LinkOutside,
+        })
+        .collect();
+    if !dangerous.is_empty() {
+        return AppError::UnsafeEntries { entries: dangerous };
+    }
     if all.contains("Wrong password") {
         AppError::WrongPasswordOrCorrupt
     } else if all.contains("Unsupported archive type") || all.contains("E_NOTIMPL") {
@@ -107,6 +121,19 @@ mod tests {
         assert_eq!(
             diagnose(2, b"", "System ERROR:\nE_INVALIDARG : One or more"),
             Status::Failed(AppError::InvalidPassword)
+        );
+        assert_eq!(
+            diagnose(
+                2,
+                b"",
+                "ERROR: Dangerous link path was ignored : docs/sub/l : ../../secret.txt\n"
+            ),
+            Status::Failed(AppError::UnsafeEntries {
+                entries: vec![UnsafeEntry {
+                    path: "docs/sub/l".into(),
+                    reason: UnsafeReason::LinkOutside
+                }]
+            })
         );
         // a SIGTERM'd run also says "Break signaled", but without a password prompt
         assert!(matches!(

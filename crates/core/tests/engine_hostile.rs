@@ -256,6 +256,47 @@ fn snld20_recreates_dangerous_links() {
 }
 
 #[test]
+fn any_parent_component_in_a_link_is_refused_even_inside_the_archive() {
+    // 7zz 26.06 refuses every link target with a `..`, including ones that
+    // stay inside the archive (node_modules/.bin, framework bundles…). Furozip
+    // checks link targets itself, so it passes -snld20 when it knows them all.
+    let sb = Sandbox::new();
+    let tar = common::tar::write(&[
+        TarEntry::file("secret.txt", "s"),
+        TarEntry::dir("docs/"),
+        TarEntry::file("docs/s2.txt", "s"),
+        TarEntry::dir("docs/sub/"),
+        TarEntry::symlink("docs/sub/up1", "../s2.txt"),
+        TarEntry::symlink("docs/sub/up2", "../../secret.txt"),
+    ]);
+    std::fs::write(sb.input().join("inside.tar"), tar).unwrap();
+    let dest = format!("-o{}", sb.dest().display());
+    let refused = run(
+        &sb.root,
+        ["x", "-bsp0", "-aou", &dest, "in/inside.tar"],
+        Input::Closed,
+    )
+    .assert_code(2);
+    assert!(
+        refused
+            .err()
+            .contains("Dangerous link path was ignored : docs/sub/up1 : ../s2.txt")
+    );
+    assert!(std::fs::read_link(sb.dest().join("docs/sub/up1")).is_err());
+
+    sb.reset_dest();
+    run(
+        &sb.root,
+        ["x", "-bsp0", "-aou", "-snld20", &dest, "in/inside.tar"],
+        Input::Closed,
+    )
+    .assert_code(0);
+    let link = std::fs::read_link(sb.dest().join("docs/sub/up2")).unwrap();
+    assert_eq!(link, std::path::Path::new("../../secret.txt"));
+    sb.assert_links_stay_inside();
+}
+
+#[test]
 fn absolute_symlink_is_rewritten_into_the_destination() {
     // 7zz keeps an absolute symlink but re-roots it under the destination.
     // Harmless in place, but it embeds the extraction path: once Furozip moves

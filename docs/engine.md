@@ -60,7 +60,8 @@ an Apple Silicon Mac on 2026-12-17 (all tests passing); it adds notes where macO
 | 25 | Pipeline `7zz x -so A \| 7zz l/x -si -ttar` | — | ✅ lists, extracts all, extracts a selection. ⚠️ on damage only the decompressing side fails (exit 2): check both exit codes | ✅ | `pipeline_*` |
 | 26 | Hostile archive: does the listing show the danger? | never tested | ✅ TAR: `../`, absolute paths, `Symbolic Link`, `Hard Link` targets. ⚠️ ZIP and 7z: paths yes, but a symlink is only visible as `l` in `Attributes`; its target is the entry data (read it with `x -so`) | ✅ | `engine_hostile::*_listing_*` |
 | 27 | Hostile archive: anything written outside? | never tested | ✅ **nothing**, for TAR, ZIP, 7z and `.tar.gz` via the pipeline (see below) | ✅ nothing (absolute paths re-rooted as `dest/private/var/folders/…`) | `hostile_*_writes_nothing_outside` |
-| 28 | `-snld20` | — | ⚠️ recreates the dangerous links: **never use** | ✅ | `snld20_recreates_dangerous_links` |
+| 28 | `-snld20` | — | ⚠️ recreates the dangerous links: never use on an archive that was not checked first (see row 29) | ✅ | `snld20_recreates_dangerous_links` |
+| 29 | A link whose target has `..` but stays inside (`docs/sub/l -> ../s2.txt`) | — | ⚠️ refused like a dangerous one (`Dangerous link path was ignored : <entry> : <target>`, exit 2), TAR and ZIP alike; kept with `-snld20` | ✅ | `any_parent_component_in_a_link_is_refused_even_inside_the_archive` |
 
 ### What 7zz does with hostile entries (default switches + `-aou`)
 
@@ -86,13 +87,14 @@ these archives itself, before extracting (see below).
 |---|---|---|
 | List | `l -slt <archive>` | password line or nothing, then closed |
 | Test | `t -bso0 -bse2 -bsp1 <archive>` | same |
-| Extract | `x -bso0 -bse2 -bsp1 -aou -spd -o<staging> <archive> [names \| -scsUTF-8 @list]` | same |
+| Extract | `x -bso1 -bse2 -bsp1 -aou -spd [-snld20] -o<staging> [-scsUTF-8 -x@<excludes>] <archive> [@<includes>]` (step 5) | same |
 | Read one entry | `x -so -spd <archive> <name> -x!<name>/` | same |
 | Create 7z | `a -bso0 -bse2 -bsp1 -t7z -p -mhe=on <archive> …` | password line, then closed |
 | Create ZIP | `a … -tzip -p -mem=AES256 …` | same (ASCII password only) |
 | `.tar.gz/.bz2/.xz` | `x -so <archive>` piped into `l -slt -si -ttar` or `x … -si -ttar` | — |
 
-Never: `-p` on read operations, `-y`, `-snld*`, a password in argv.
+Never: `-p` on read operations, `-y`, a password in argv. `-snld20` only under the
+conditions of step 5 below.
 
 **Consequences**
 
@@ -123,6 +125,35 @@ Never: `-p` on read operations, `-y`, `-snld*`, a password in argv.
   no entries): an empty result means "not a tar", and Furozip then shows the single
   compressed file (`core_archive::compressed_tarballs_are_traversed`). When the
   decompressing side fails, its error wins (truncated `.tar.gz` → unreadable).
+
+## Decisions for step 5 (extraction)
+
+- **`-bso1`, not `-bso0`.** With stdout off, a missing password is not reported as
+  `Enter password` (exit 255 with only `Break signaled`). The standard output of `x` is
+  short (banner, `Everything is Ok`), so keeping it costs nothing.
+- **`-snld20`, conditionally.** 7zz refuses every link target containing `..`, even one
+  that stays inside the archive (row 29). Furozip passes `-snld20` only when every link
+  target is known from the listing, so that the pre-check has already refused the
+  dangerous ones; the post-check walks the staging directory again before any move.
+  Otherwise (ZIP or 7z links whose target is not listed) 7zz keeps its own refusal,
+  reported as « unsafe entries ».
+- **Selections.** `-scsUTF-8`, an include list `@list` of the selected entries, and an
+  exclude list `-x@list` with `<file>/` for each selected file, so that a directory of the
+  same name is not pulled in. Implicit directories (no entry of their own) can be
+  selected. The selection is written relative to the folder shown: Furozip moves
+  `staging/<shown folder>` instead of the staging root.
+- **Legacy names under a selection on Linux.** The list file holds the listed name; with
+  raw invalid UTF-8 bytes (Linux) 7zz answers `Incorrect item in listfile` (exit 7).
+  macOS escapes those bytes as U+EF80–U+EFFF, valid UTF-8, so this only affects Linux.
+- **Staging.** `.furozip-XXXXXX` in the destination (same volume, so the final move is a
+  rename). Its path is recorded in a journal in the app data folder; the next start
+  deletes what a crash left behind. The free space (`statvfs`) is compared with the size
+  announced by the listing before anything starts.
+- **After 7zz.** Legacy names decoded, permissions normalised (directories at least
+  `0700`, no setuid/setgid/sticky), staging walked, `com.apple.quarantine` copied from the
+  archive to every file and directory, then a merge into the destination that asks about
+  each conflict (Replace, Keep Both as `name 2.ext`, Skip; a folder is never replaced by a
+  file).
 
 ## Open points and alternatives
 
