@@ -11,7 +11,7 @@ import { PasswordForm } from "./features/password/PasswordForm";
 import { useTheme } from "./hooks/useTheme";
 import { I18nProvider, useT } from "./i18n";
 import { useFormat } from "./i18n/format";
-import { commands, inTauri, type Preferences, useRustEvent } from "./ipc";
+import { commands, inTauri, type Layout, type Preferences, useRustEvent } from "./ipc";
 import { errorMessage } from "./ipc/errors";
 import { type ArchiveHandle, useArchive } from "./state/useArchive";
 import { type Jobs, useJobs } from "./state/useJobs";
@@ -20,6 +20,7 @@ import { type Jobs, useJobs } from "./state/useJobs";
 const browserPreferences: Preferences = {
   appearance: "system",
   language: navigator.language.toLowerCase().startsWith("fr") ? "fr" : "en",
+  layout: { sidebar: true, inspector: true, sidebarWidth: 220, inspectorWidth: 300 },
 };
 
 /** Rust owns the preferences: read them once, then follow the `preferences` event. */
@@ -64,7 +65,7 @@ function Shell({ preferences }: { preferences: Preferences }) {
 
   return (
     <main className="app">
-      <ArchiveView archive={archive} jobs={jobs} />
+      <ArchiveView archive={archive} jobs={jobs} layout={preferences.layout} />
       <JobPanel jobs={jobs} />
       {jobs.state.status === "conflict" && (
         <ConflictDialog conflict={jobs.state.conflict} onAnswer={jobs.answer} onStop={jobs.cancel} />
@@ -85,7 +86,7 @@ function Shell({ preferences }: { preferences: Preferences }) {
 }
 
 /** One screen per state; the `never` line proves every state has one. */
-function ArchiveView({ archive, jobs }: { archive: ArchiveHandle; jobs: Jobs }) {
+function ArchiveView({ archive, jobs, layout }: { archive: ArchiveHandle; jobs: Jobs; layout: Layout }) {
   const t = useT();
   const format = useFormat();
   const { state } = archive;
@@ -115,7 +116,9 @@ function ArchiveView({ archive, jobs }: { archive: ArchiveHandle; jobs: Jobs }) 
         </StatePanel>
       );
     case "open":
-      return <Browser key={state.session} session={state.session} summary={state.summary} jobs={jobs} />;
+      return (
+        <Browser key={state.session} session={state.session} summary={state.summary} jobs={jobs} layout={layout} />
+      );
     default: {
       const unhandled: never = state;
       return unhandled;

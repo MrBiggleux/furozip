@@ -9,13 +9,13 @@ use furozip_core::AppError;
 use furozip_core::archive::Archive;
 use furozip_core::extract::{self, ConflictChoice, Resolution, Selection};
 use furozip_core::secret::Password;
-use furozip_core::tree::{NodeId, Row, Sort};
+use furozip_core::tree::{Folder, NodeId, Row, Sort};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::jobs::{self, ExtractTarget, JobEvent, JobId, JobKind};
-use crate::prefs::Preferences;
-use crate::session::{ArchiveEvent, SessionId, Target, ViewId, ViewInfo};
+use crate::prefs::{Layout, Preferences};
+use crate::session::{ArchiveEvent, Inspection, SessionId, Target, ViewId, ViewInfo};
 use crate::state::AppState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -47,6 +47,23 @@ pub struct About {
 #[tauri::command]
 pub fn preferences(state: State<'_, AppState>) -> Preferences {
     state.preferences()
+}
+
+/// Panels shown or hidden from the toolbar, widths after a drag.
+#[tauri::command]
+pub fn set_layout<R: Runtime>(app: AppHandle<R>, layout: Layout) -> Result<(), AppError> {
+    let state = app.state::<AppState>();
+    let before = state.choices().layout;
+    let layout = layout.clamped();
+    if !state.update(|c| c.layout = layout) {
+        return Ok(());
+    }
+    // the View menu's check marks follow; a width alone needs no new menu
+    if (before.sidebar, before.inspector) != (layout.sidebar, layout.inspector) {
+        crate::apply_preferences(&app).map_err(|e| AppError::io("menu", e))?;
+    }
+    let _ = app.emit("preferences", state.preferences());
+    Ok(())
 }
 
 #[tauri::command]
@@ -265,6 +282,54 @@ pub fn reveal_job(state: State<'_, AppState>, job: JobId) -> Result<(), AppError
         Some(paths) => jobs::reveal(&paths),
         None => Ok(()),
     }
+}
+
+/// The folders inside `dir`, for the sidebar. `None`: the session was replaced.
+#[tauri::command]
+pub fn folders(state: State<'_, AppState>, session: SessionId, dir: NodeId) -> Option<Vec<Folder>> {
+    state.sessions.folders(session, dir)
+}
+
+/// What the inspector shows for the selected rows (`[start, end)` ranges);
+/// none selected: the folder shown. `None`: the view was replaced.
+#[tauri::command]
+pub fn inspect(
+    state: State<'_, AppState>,
+    session: SessionId,
+    view: ViewId,
+    ranges: Vec<(u32, u32)>,
+) -> Option<Inspection> {
+    state.sessions.inspect(session, view, &ranges)
+}
+
+/// The data of a previewable file, as raw bytes (an `ArrayBuffer` in the UI).
+/// Read into memory with `x -so`, never written to disk. A newer preview
+/// cancels this one: `Cancelled`.
+#[tauri::command]
+pub async fn preview(
+    state: State<'_, AppState>,
+    session: SessionId,
+    node: NodeId,
+) -> Result<tauri::ipc::Response, AppError> {
+    let Some(target) = state.sessions.preview(session) else {
+        return Err(AppError::Cancelled);
+    };
+    if target.archive.tree.get(node).is_none() {
+        return Err(AppError::io("preview", "no such entry"));
+    }
+    let engine = state
+        .engine()
+        .map_err(|e| AppError::io("private folder", e))?;
+    let bytes = target
+        .archive
+        .read_preview(
+            &engine,
+            node,
+            target.password.as_deref(),
+            Some(&target.cancel),
+        )
+        .await?;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 /// Rows `start..end` of a view. `None`: the view was replaced meanwhile.

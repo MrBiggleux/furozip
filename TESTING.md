@@ -174,6 +174,50 @@ head -c 100000000 /dev/urandom | base64 > big.txt
       ~/Library/Saved\ Application\ State "$TMPDIR" 2>/dev/null` → nothing.
 - [ ] After ⌘Q, reopen `Hidden.7z`: the password is asked again.
 
+## Step 6 bis: panels (macOS)
+
+A sample with images, text and folders, and the same encrypted:
+
+```bash
+alias 7zz=~/Repositories/furozip/src-tauri/binaries/7zz-aarch64-apple-darwin
+mkdir -p ~/Desktop/fz6b/Projet/{docs/Été,images,code} && cd ~/Desktop/fz6b
+cp /System/Library/Desktop\ Pictures/*.heic Projet/images/ 2>/dev/null; sips -s format png \
+  /System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericFolderIcon.icns \
+  --out Projet/images/folder.png >/dev/null
+printf '# Projet\n\nUne archive d’essai.\n' > Projet/README.md
+yes 'ligne accentuée' | head -n 30000 > Projet/docs/Été/notes.txt
+cp /bin/ls Projet/code/ls && cp ~/Repositories/furozip/src/App.tsx Projet/code/
+7zz a Panels.zip Projet && 7zz a -p Locked.7z Projet
+```
+
+- [ ] `Panels.zip`: three panels. Left, the folder tree with the archive at the top; right,
+      the inspector describes the archive (« Archive ZIP », contents, size, compressed).
+- [ ] The tree: a click on a triangle expands a folder without opening it; a click on a
+      name opens it. Opening a folder from the list or the breadcrumb expands the tree
+      down to it and highlights it. A folder without subfolders has no triangle.
+- [ ] The tree from the keyboard (click it or Tab to it): ↑ ↓, → expands then goes to the
+      first child, ← collapses then goes to the parent, Home / End, Return opens.
+- [ ] Select `folder.png`: its preview and « N × N pixels »; a `.heic` wallpaper too (one
+      over 32 MB says « Trop volumineux pour un aperçu (plus de 33,6 Mo) »). Hold ↓
+      through `images`: the previews follow without piling up.
+- [ ] `README.md` and `App.tsx`: text preview, selectable and copyable. `notes.txt`: the
+      beginning, then « Seul le début du fichier est affiché ». `code/ls`: no preview.
+- [ ] A file: kind, size, compressed with its share, date, method, CRC-32, permissions
+      (`rwxr-xr-x (755)` for `ls`). A folder: its contents at every depth.
+- [ ] ⌘A in a folder: « N éléments sélectionnés », with contents and total size.
+- [ ] `Locked.7z`: a file shows « Ce fichier est chiffré » and a button. A wrong password:
+      the message, the form stays. The right one: the preview appears; extracting then asks
+      nothing.
+- [ ] Toolbar buttons and Présentation › Afficher la barre latérale (⌃⌘S) / Afficher
+      l’inspecteur (⌥⌘I): each hides and shows its panel, and the menu check marks follow.
+- [ ] Drag each separator: the list follows the pointer. Double-click: back to the default
+      width. From the keyboard: Tab to a separator, ← → by 16 px, Return resets.
+- [ ] Quit and reopen: panels and widths are as they were.
+- [ ] Make the list narrow (wide panels, small window): « Compressé » and « Modifié »
+      disappear from the list, nothing overlaps.
+- [ ] Dark theme and English: the panels follow. « Réduire les animations »: panels fade in
+      instead of sliding.
+
 ## Acceptance criteria (V1)
 
 | Criterion | Where it is verified |
@@ -188,4 +232,5 @@ head -c 100000000 /dev/urandom | base64 > big.txt
 | A wrong password is refused for every cipher | core: `content_passwords_are_checked_before_use` (ZipCrypto, ZIP AES, 7z), `encrypted_content_asks_for_the_password_before_writing` |
 | Accented names intact after create + extract | engine: `accented_names_round_trip_byte_for_byte`; app: step 7 |
 | Temp folder empty after close and after a crash | core: `temp::tests`, `staging::tests`; app: step 3 and step 5 checks above |
+| Previews never write to disk | core: `inspector_details_and_previews` (bytes read from 7zz's stdout, text cut at 256 KiB, image refused over 32 MiB); app: step 6 bis checks above |
 | Everything else | added as the steps land |

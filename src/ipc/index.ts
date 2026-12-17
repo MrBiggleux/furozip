@@ -7,7 +7,10 @@ import type { About } from "./bindings/About";
 import type { ArchiveEvent } from "./bindings/ArchiveEvent";
 import type { ConflictChoice } from "./bindings/ConflictChoice";
 import type { ExtractTarget } from "./bindings/ExtractTarget";
+import type { Folder } from "./bindings/Folder";
+import type { Inspection } from "./bindings/Inspection";
 import type { JobEvent } from "./bindings/JobEvent";
+import type { Layout } from "./bindings/Layout";
 import type { MenuAction } from "./bindings/MenuAction";
 import type { NodeId } from "./bindings/NodeId";
 import type { Preferences } from "./bindings/Preferences";
@@ -15,12 +18,31 @@ import type { Row } from "./bindings/Row";
 import type { Sort } from "./bindings/Sort";
 import type { ViewInfo } from "./bindings/ViewInfo";
 
-export type { About, ArchiveEvent, ConflictChoice, ExtractTarget, JobEvent, MenuAction, NodeId, Preferences, Row, Sort, ViewInfo };
+export type {
+  About,
+  ArchiveEvent,
+  ConflictChoice,
+  ExtractTarget,
+  Folder,
+  Inspection,
+  JobEvent,
+  Layout,
+  MenuAction,
+  NodeId,
+  Preferences,
+  Row,
+  Sort,
+  ViewInfo,
+};
 export { Channel };
 export type { AppError } from "./bindings/AppError";
 export type { ArchiveSummary } from "./bindings/ArchiveSummary";
 export type { Conflict } from "./bindings/Conflict";
+export type { Contents } from "./bindings/Contents";
 export type { Crumb } from "./bindings/Crumb";
+export type { Details } from "./bindings/Details";
+export type { PreviewKind } from "./bindings/PreviewKind";
+export type { Summary } from "./bindings/Summary";
 export type { ItemInfo } from "./bindings/ItemInfo";
 export type { RowKind } from "./bindings/RowKind";
 export type { SortKey } from "./bindings/SortKey";
@@ -54,6 +76,15 @@ export const commands = {
    * `wrongPasswordOrCorrupt` to ask again.
    */
   unlock: (session: number, password: string) => invoke<void>("unlock", { session, password }),
+  /** Panels shown or hidden, widths after a drag. Rust answers with `preferences`. */
+  setLayout: (layout: Layout) => invoke<void>("set_layout", { layout }),
+  /** The folders inside `dir`, for the sidebar. `null`: the archive was replaced. */
+  folders: (session: number, dir: NodeId) => invoke<Folder[] | null>("folders", { session, dir }),
+  /** The selected rows as half-open ranges; none: the folder shown. */
+  inspect: (session: number, view: number, ranges: [number, number][]) =>
+    invoke<Inspection | null>("inspect", { session, view, ranges }),
+  /** Raw bytes of a previewable file: Rust answers with an ArrayBuffer, not JSON. */
+  preview: (session: number, node: NodeId) => invoke<ArrayBuffer>("preview", { session, node }),
   resolveConflict: (job: number, choice: ConflictChoice, applyToAll: boolean) =>
     invoke<void>("resolve_conflict", { job, choice, applyToAll }),
   cancelJob: (job: number) => invoke<void>("cancel_job", { job }),

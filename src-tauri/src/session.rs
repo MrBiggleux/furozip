@@ -16,9 +16,10 @@ use furozip_core::AppError;
 use furozip_core::archive::{Archive, ArchiveSummary, Opened};
 use furozip_core::engine::CancellationToken;
 use furozip_core::extract::Selection;
+use furozip_core::inspect::{self, Details, Summary};
 use furozip_core::listing::EntryKind;
 use furozip_core::secret::Password;
-use furozip_core::tree::{Crumb, NodeId, Row, Sort};
+use furozip_core::tree::{Crumb, Folder, NodeId, Row, Sort};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use ts_rs::TS;
@@ -77,6 +78,31 @@ struct View {
     ids: Vec<NodeId>,
 }
 
+/// What the inspector shows for a selection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Inspection {
+    /// One entry, or the folder shown when nothing is selected.
+    Entry {
+        details: Details,
+    },
+    Many {
+        summary: Summary,
+    },
+}
+
+/// What `preview` reads.
+pub struct PreviewTarget {
+    pub archive: Arc<Archive>,
+    pub password: Option<Arc<Password>>,
+    pub cancel: CancellationToken,
+}
+
 struct Current {
     id: SessionId,
     path: PathBuf,
@@ -85,6 +111,8 @@ struct Current {
     /// Shared with a running job, which may outlive the session briefly.
     password: Option<Arc<Password>>,
     view: Option<View>,
+    /// The preview being read: cancelled by the next one.
+    preview: Option<CancellationToken>,
     last: ArchiveEvent,
 }
 
@@ -136,6 +164,7 @@ impl Sessions {
             archive: None,
             password: None,
             view: None,
+            preview: None,
             last: event.clone(),
         });
         (id, cancel, event)
@@ -292,6 +321,62 @@ impl Sessions {
             archive,
             what: id,
             password: current.password.clone(),
+        })
+    }
+
+    /// The folders inside `dir`, for the sidebar.
+    pub fn folders(&self, session: SessionId, dir: NodeId) -> Option<Vec<Folder>> {
+        let inner = self.lock();
+        let current = inner.current.as_ref().filter(|c| c.id == session)?;
+        Some(current.archive.as_ref()?.tree.folders(dir))
+    }
+
+    /// The selected rows of a view: nothing selected describes the folder shown.
+    pub fn inspect(
+        &self,
+        session: SessionId,
+        view: ViewId,
+        ranges: &[(u32, u32)],
+    ) -> Option<Inspection> {
+        let inner = self.lock();
+        let current = inner.current.as_ref().filter(|c| c.id == session)?;
+        let archive = current.archive.as_ref()?;
+        let v = current.view.as_ref().filter(|v| v.id == view)?;
+        let mut ids = Vec::new();
+        for &(start, end) in ranges {
+            let end = (end as usize).min(v.ids.len());
+            let start = (start as usize).min(end);
+            ids.extend_from_slice(&v.ids[start..end]);
+        }
+        let has_password = current.password.is_some();
+        Some(match ids.as_slice() {
+            [] => Inspection::Entry {
+                details: inspect::details(archive, v.dir, has_password),
+            },
+            [one] => Inspection::Entry {
+                details: inspect::details(archive, *one, has_password),
+            },
+            many => Inspection::Many {
+                summary: inspect::summary(&archive.tree, many),
+            },
+        })
+    }
+
+    /// Starts reading a preview: the previous one, if still running, is
+    /// cancelled. `None` if the session was replaced.
+    pub fn preview(&self, session: SessionId) -> Option<PreviewTarget> {
+        let mut inner = self.lock();
+        let current = inner.current.as_mut().filter(|c| c.id == session)?;
+        let archive = current.archive.clone()?;
+        // a child of the session's token: replacing the archive stops it too
+        let cancel = current.cancel.child_token();
+        if let Some(previous) = current.preview.replace(cancel.clone()) {
+            previous.cancel();
+        }
+        Some(PreviewTarget {
+            archive,
+            password: current.password.clone(),
+            cancel,
         })
     }
 

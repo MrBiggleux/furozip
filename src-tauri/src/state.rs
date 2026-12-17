@@ -54,9 +54,11 @@ impl AppState {
     }
 
     pub fn preferences(&self) -> Preferences {
+        let choices = self.choices();
         Preferences {
-            appearance: self.choices().appearance,
+            appearance: choices.appearance,
             language: self.language().to_owned(),
+            layout: choices.layout,
         }
     }
 

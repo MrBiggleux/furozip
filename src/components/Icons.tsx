@@ -119,3 +119,31 @@ export function CheckIcon(props: IconProps) {
     </Icon>
   );
 }
+
+/** A window with a panel on one side: the sidebar (left) or the inspector (right). */
+export function PanelIcon({ side, ...props }: IconProps & { side: "left" | "right" }) {
+  const x = side === "left" ? 5.6 : 10.4;
+  const fill = side === "left" ? "M2.5 3.5h3.1v9H2.5z" : "M10.4 3.5h3.1v9h-3.1z";
+  return (
+    <Icon {...props}>
+      <rect x="1.8" y="2.8" width="12.4" height="10.4" rx="2" fill="none" stroke="currentColor" strokeWidth="1.2" />
+      <path d={fill} fill="currentColor" opacity="0.35" />
+      <path d={`M${x} 3v10`} stroke="currentColor" strokeWidth="1.2" />
+    </Icon>
+  );
+}
+
+export function ChevronIcon(props: IconProps) {
+  return (
+    <Icon width="10" height="10" {...props}>
+      <path
+        d="m6 3.5 4.5 4.5L6 12.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Icon>
+  );
+}

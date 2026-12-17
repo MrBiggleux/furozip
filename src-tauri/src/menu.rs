@@ -14,6 +14,8 @@ const ABOUT: &str = "about";
 const OPEN: &str = "open";
 const EXTRACT_ALL: &str = "extractAll";
 const EXTRACT_SELECTION: &str = "extractSelection";
+const SIDEBAR: &str = "sidebar";
+const INSPECTOR: &str = "inspector";
 const APPEARANCE: &str = "appearance.";
 const LANGUAGE: &str = "language.";
 const SYSTEM_LANGUAGE: &str = "language.system";
@@ -153,6 +155,23 @@ pub fn build<R: Runtime>(
         t("menu.view"),
         true,
         &[
+            &CheckMenuItem::with_id(
+                app,
+                SIDEBAR,
+                t("menu.sidebar"),
+                true,
+                choices.layout.sidebar,
+                Some("Ctrl+Cmd+S"),
+            )?,
+            &CheckMenuItem::with_id(
+                app,
+                INSPECTOR,
+                t("menu.inspector"),
+                true,
+                choices.layout.inspector,
+                Some("Alt+Cmd+I"),
+            )?,
+            &sep()?,
             &appearance,
             &language,
             &sep()?,
@@ -208,6 +227,10 @@ pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
             _ => Appearance::System,
         };
         state.update(|c| c.appearance = appearance)
+    } else if id == SIDEBAR {
+        state.update(|c| c.layout.sidebar = !c.layout.sidebar)
+    } else if id == INSPECTOR {
+        state.update(|c| c.layout.inspector = !c.layout.inspector)
     } else if id == SYSTEM_LANGUAGE {
         state.update(|c| c.language = None)
     } else if let Some(code) = id.strip_prefix(LANGUAGE) {

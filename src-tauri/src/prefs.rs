@@ -17,12 +17,52 @@ pub enum Appearance {
     Dark,
 }
 
+/// The side panels: shown or not (View menu, toolbar) and their widths
+/// (dragged in the window).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Layout {
+    pub sidebar: bool,
+    pub inspector: bool,
+    pub sidebar_width: u16,
+    pub inspector_width: u16,
+}
+
+impl Default for Layout {
+    fn default() -> Self {
+        Layout {
+            sidebar: true,
+            inspector: true,
+            sidebar_width: 220,
+            inspector_width: 300,
+        }
+    }
+}
+
+impl Layout {
+    pub const SIDEBAR_WIDTHS: (u16, u16) = (160, 420);
+    pub const INSPECTOR_WIDTHS: (u16, u16) = (220, 560);
+
+    /// Widths from the UI or an edited file, kept within reason.
+    pub fn clamped(self) -> Self {
+        let (s0, s1) = Self::SIDEBAR_WIDTHS;
+        let (i0, i1) = Self::INSPECTOR_WIDTHS;
+        Layout {
+            sidebar_width: self.sidebar_width.clamp(s0, s1),
+            inspector_width: self.inspector_width.clamp(i0, i1),
+            ..self
+        }
+    }
+}
+
 /// What the user picked. `language: None` follows the system.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Choices {
     pub appearance: Appearance,
     pub language: Option<String>,
+    pub layout: Layout,
 }
 
 impl Choices {
@@ -52,6 +92,7 @@ impl Choices {
 pub struct Preferences {
     pub appearance: Appearance,
     pub language: String,
+    pub layout: Layout,
 }
 
 /// The user's choice if available, else the first system language we have
@@ -124,12 +165,32 @@ mod tests {
         let choices = Choices {
             appearance: Appearance::Dark,
             language: Some("fr".into()),
+            layout: Layout {
+                sidebar: false,
+                ..Layout::default()
+            },
         };
         choices.save(&file).unwrap();
         assert_eq!(Choices::load(&file), choices);
         std::fs::write(&file, "{ not json").unwrap();
         assert_eq!(Choices::load(&file), Choices::default());
+        // a file from before the panels: the rest is kept, panels shown
+        std::fs::write(&file, r#"{"appearance":"light"}"#).unwrap();
+        let old = Choices::load(&file);
+        assert_eq!(old.appearance, Appearance::Light);
+        assert_eq!(old.layout, Layout::default());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn widths_are_clamped() {
+        let wild = Layout {
+            sidebar_width: 5,
+            inspector_width: 9000,
+            ..Layout::default()
+        }
+        .clamped();
+        assert_eq!((wild.sidebar_width, wild.inspector_width), (160, 560));
     }
 
     fn tempfile_dir() -> std::path::PathBuf {
