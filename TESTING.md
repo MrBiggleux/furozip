@@ -133,17 +133,59 @@ head -c 100000000 /dev/urandom | base64 > big.txt
 - [ ] Keyboard: Tab reaches Extract; in the conflict dialog, Return replaces, Tab moves
       between buttons, Escape stops. The card's buttons are reachable too.
 
+## Step 6: protected archives (macOS)
+
+Archives for these checks; the password is typed at 7zz's prompt, never on the command
+line:
+
+```bash
+alias 7zz=~/Repositories/furozip/src-tauri/binaries/7zz-aarch64-apple-darwin
+mkdir -p ~/Desktop/fz6/src/docs && cd ~/Desktop/fz6
+echo hello > src/docs/a.txt && echo world > src/b.txt && echo plain > plain.txt
+7zz a -p -mhe=on Hidden.7z ./src/*           # names hidden
+7zz a -p Content.7z ./src/*                  # names visible, content encrypted
+7zz a -p -mem=AES256 Aes.zip ./src/*         # ZIP AES-256
+7zz a -p Weak.zip ./src/*                    # ZIP ZipCrypto
+7zz a Mixed.zip plain.txt && 7zz a -p Mixed.zip ./src/b.txt   # one plain, one encrypted
+head -c 100000000 /dev/urandom | base64 > big.txt
+7zz a -p -m0=PPMd -mx9 -mmt=1 Slow.7z big.txt && rm big.txt    # use zq-furozip-6
+```
+
+- [ ] `Hidden.7z`: « … est protégée », the field has the focus, no name is visible anywhere
+      (window, title, status bar). A wrong password: « Mot de passe incorrect ou archive
+      abîmée », the form shakes (a fade with « Réduire les animations »), the field is empty
+      and focused again. The right one opens it, without reopening the file.
+- [ ] Caps Lock on: « Le verrouillage des majuscules est activé » under the field.
+- [ ] `Hidden.7z` open: Extract, then double-click a file: no second password prompt.
+- [ ] `Content.7z` and `Aes.zip`: they open at once, with a lock on encrypted files. Extract
+      → « Mot de passe requis » before the folder panel. Wrong password: the error, the
+      dialog stays; Cancel or Escape: nothing happens. Right password → the folder panel,
+      then the files. A second extraction asks nothing.
+- [ ] Double-click an encrypted file in a fresh `Aes.zip`: the dialog says « Ce fichier est
+      chiffré », then the file opens.
+- [ ] `Weak.zip`: the « Chiffrement faible » badge in the toolbar; its tooltip suggests 7z or
+      ZIP AES-256. `Aes.zip` and `Content.7z` show no badge.
+- [ ] `Mixed.zip`: extracting `plain.txt` alone asks nothing; extracting all asks.
+- [ ] Another archive opened while the dialog is open (drop it): the dialog closes.
+- [ ] The password goes nowhere. While `Slow.7z` extracts: `ps -axww -o args | grep 7zz`
+      shows no password. Afterwards:
+      `log show --last 10m --predicate 'process CONTAINS "furozip"' | grep zq-furozip` → nothing;
+      `grep -rl zq-furozip ~/Library/Caches ~/Library/WebKit ~/Library/Application\ Support \
+      ~/Library/Saved\ Application\ State "$TMPDIR" 2>/dev/null` → nothing.
+- [ ] After ⌘Q, reopen `Hidden.7z`: the password is asked again.
+
 ## Acceptance criteria (V1)
 
 | Criterion | Where it is verified |
 |---|---|
-| Password absent from processes, logs and disk | engine: never in argv (`engine_password`); app: step 6 checks below |
+| Password absent from processes, logs and disk | engine: never in argv (`engine_password`); core: `Password` redacted in `Debug` (`secret::tests`); app: step 6 checks above |
 | No hostile archive writes outside the destination | engine: `engine_hostile`; core: `hostile_archives_write_nothing_anywhere`, `a_selected_link_may_not_point_above_the_selection`; app: step 5 checks above |
 | No partial file after cancellation | core: `cancelling_while_7zz_writes_leaves_nothing`, `stopping_at_a_conflict_leaves_no_partial_state`; app: step 5 checks above |
 | A selection writes only the chosen files | core: `a_selection_writes_only_the_chosen_entries_relative_to_the_folder_shown`, `implicit_folders_can_be_selected` |
 | 100k files displayed in under 2 s | core share < 500 ms (`core_perf`, release); app: step 4 checks above |
-| No name visible before the password when hidden | core: `hidden_names_lock_then_unlock_with_retry`; app: step 6 |
-| Retry possible without reopening | core: same test (open again with another password); app: step 6 |
+| No name visible before the password when hidden | core: `hidden_names_lock_then_unlock_with_retry`; app: step 6 checks above |
+| Retry possible without reopening | core: same test; UI: `archiveMachine.test.ts` (locked → unlocking → locked → open), `jobMachine.test.ts` (password dialog); app: step 6 checks above |
+| A wrong password is refused for every cipher | core: `content_passwords_are_checked_before_use` (ZipCrypto, ZIP AES, 7z), `encrypted_content_asks_for_the_password_before_writing` |
 | Accented names intact after create + extract | engine: `accented_names_round_trip_byte_for_byte`; app: step 7 |
 | Temp folder empty after close and after a crash | core: `temp::tests`, `staging::tests`; app: step 3 and step 5 checks above |
 | Everything else | added as the steps land |

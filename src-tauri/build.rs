@@ -16,6 +16,7 @@ const COMMANDS: &[&str] = &[
     "view_rows",
     "extract",
     "open_entry",
+    "unlock",
     "resolve_conflict",
     "cancel_job",
     "reveal_job",

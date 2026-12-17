@@ -6,14 +6,16 @@ use tauri::State;
 use ts_rs::TS;
 
 use furozip_core::AppError;
-use furozip_core::extract::{ConflictChoice, Resolution, Selection};
+use furozip_core::archive::Archive;
+use furozip_core::extract::{self, ConflictChoice, Resolution, Selection};
+use furozip_core::secret::Password;
 use furozip_core::tree::{NodeId, Row, Sort};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::jobs::{self, ExtractTarget, JobEvent, JobId, JobKind};
 use crate::prefs::Preferences;
-use crate::session::{ArchiveEvent, SessionId, ViewId, ViewInfo};
+use crate::session::{ArchiveEvent, SessionId, Target, ViewId, ViewInfo};
 use crate::state::AppState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -97,9 +99,54 @@ pub fn open_view(
         .open_view(session, dir, sort, query.as_deref())
 }
 
+/// Give the session its password. Hidden names: the archive is opened with
+/// it (then `opened` is emitted). Visible names: it is checked on the content.
+/// Kept in Rust until the archive is replaced; `WrongPasswordOrCorrupt` lets
+/// the UI ask again.
+#[tauri::command]
+pub async fn unlock<R: Runtime>(
+    app: AppHandle<R>,
+    session: SessionId,
+    password: Password,
+) -> Result<(), AppError> {
+    password.validate()?;
+    let state = app.state::<AppState>();
+    let Some(unlocking) = state.sessions.unlocking(session) else {
+        return Err(AppError::Cancelled);
+    };
+    let engine = state
+        .engine()
+        .map_err(|e| AppError::io("private folder", e))?;
+    let cancel = Some(&unlocking.cancel);
+    match unlocking.archive {
+        Some(archive) => {
+            archive.check_password(&engine, &password, cancel).await?;
+            state.sessions.unlocked(session, password, None);
+        }
+        None => match Archive::open(&engine, &unlocking.path, Some(&password), cancel).await? {
+            furozip_core::archive::Opened::Open(archive) => {
+                let event = ArchiveEvent::Opened {
+                    session,
+                    summary: archive.summary(),
+                };
+                if state
+                    .sessions
+                    .unlocked(session, password, Some((*archive, event.clone())))
+                {
+                    let _ = app.emit("archive", &event);
+                }
+            }
+            // a password was given: 7zz would not ask for one again
+            furozip_core::archive::Opened::Locked => return Err(AppError::WrongPasswordOrCorrupt),
+        },
+    }
+    Ok(())
+}
+
 /// Extract the whole archive or a selection: Rust asks where with the folder
 /// panel, then reports on `events`. `false`: nothing started (panel cancelled,
-/// selection gone, another job running).
+/// selection gone, another job running). `PasswordRequired`: call `unlock`,
+/// then try again.
 #[tauri::command]
 pub async fn extract<R: Runtime>(
     app: AppHandle<R>,
@@ -111,10 +158,14 @@ pub async fn extract<R: Runtime>(
     if state.jobs.busy() {
         return Ok(false);
     }
-    let Some((archive, selection)) = state.sessions.selection(session, &target) else {
+    let Some(target) = state.sessions.selection(session, &target) else {
         return Ok(false);
     };
-    let Some(destination) = jobs::pick_destination(&app, &archive).await else {
+    // asked before the folder panel, not after
+    if target.password.is_none() && extract::needs_password(&target.archive, &target.what) {
+        return Err(AppError::PasswordRequired);
+    }
+    let Some(destination) = jobs::pick_destination(&app, &target.archive).await else {
         return Ok(false);
     };
     let shown = destination
@@ -125,8 +176,7 @@ pub async fn extract<R: Runtime>(
         &app,
         JobKind::Extract,
         events,
-        archive,
-        selection,
+        target,
         destination,
         shown,
     ))
@@ -134,6 +184,7 @@ pub async fn extract<R: Runtime>(
 
 /// Open the file at `index` of a view in its default app, from a read-only
 /// copy in the private folder. `false`: not a file, or another job runs.
+/// `PasswordRequired`: as for `extract`.
 #[tauri::command]
 pub fn open_entry<R: Runtime>(
     app: AppHandle<R>,
@@ -146,9 +197,10 @@ pub fn open_entry<R: Runtime>(
     if state.jobs.busy() {
         return Ok(false);
     }
-    let Some((archive, id)) = state.sessions.file(session, view, index) else {
+    let Some(target) = state.sessions.file(session, view, index) else {
         return Ok(false);
     };
+    let (archive, id) = (&target.archive, target.what);
     let node = archive.tree.node(id);
     let (shown, base) = (node.name.to_string(), node.parent);
     // one folder per opening: two entries of the same name never collide
@@ -167,12 +219,19 @@ pub fn open_entry<R: Runtime>(
         base,
         nodes: vec![id],
     };
+    if target.password.is_none() && extract::needs_password(archive, &selection) {
+        return Err(AppError::PasswordRequired);
+    }
+    let target = Target {
+        archive: target.archive,
+        what: selection,
+        password: target.password,
+    };
     Ok(jobs::start(
         &app,
         JobKind::Open,
         events,
-        archive,
-        selection,
+        target,
         destination,
         shown,
     ))

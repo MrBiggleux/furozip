@@ -877,3 +877,172 @@ button.tool-label {
     animation-duration: 2.4s;
   }
 }
+
+/* ---------- Passwords ---------- */
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.password-form {
+  display: grid;
+  gap: 6px;
+  width: min(300px, 100%);
+  margin-top: 12px;
+  text-align: start;
+}
+
+.password-form label {
+  font-weight: 500;
+}
+
+.password-form input {
+  width: 100%;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+.password-form input:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-color: var(--accent);
+}
+
+.password-form input[aria-invalid="true"] {
+  border-color: var(--warning);
+}
+
+.password-form input[readonly] {
+  opacity: 0.6;
+}
+
+.password-notes {
+  min-height: 1.4em;
+}
+
+.password-notes p {
+  margin: 0;
+  font-size: 12px;
+}
+
+.password-notes .password-error {
+  color: var(--warning);
+}
+
+.password-notes .password-caps {
+  color: var(--muted);
+}
+
+/* on the locked screen, the form is the main action */
+.state .password-form {
+  margin-bottom: 14px;
+}
+
+.state .password-actions {
+  justify-content: stretch;
+}
+
+.state .password-actions button {
+  flex: 1;
+  justify-content: center;
+}
+
+.password-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.password-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.spinner-small {
+  width: 12px;
+  height: 12px;
+  border-width: 2px;
+  border-color: color-mix(in srgb, currentColor 30%, transparent);
+  border-top-color: currentColor;
+}
+
+.password-dialog {
+  width: min(380px, calc(100vw - 48px));
+  padding: 20px 22px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+
+.password-dialog::backdrop {
+  background: var(--backdrop);
+}
+
+.password-dialog[open] {
+  animation: pop 0.24s var(--ease-out);
+}
+
+.password-dialog h1 {
+  margin: 6px 0 4px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.password-dialog p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.password-dialog .password-form {
+  width: 100%;
+}
+
+.password-dialog-icon {
+  color: var(--accent);
+}
+
+.password-dialog-icon svg {
+  width: 28px;
+  height: 28px;
+}
+
+.badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.badge svg {
+  width: 11px;
+  height: 11px;
+}
+
+.badge-weak {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .password-dialog[open] {
+    animation-name: fade;
+  }
+}

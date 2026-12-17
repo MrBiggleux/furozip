@@ -48,6 +48,12 @@ export const commands = {
   /** Opens a file of a view in its default app, from a read-only copy. */
   openEntry: (session: number, view: number, index: number, events: Channel<JobEvent>) =>
     invoke<boolean>("open_entry", { session, view, index, events }),
+  /**
+   * Gives the session its password: opens an archive with hidden names (Rust
+   * then emits `opened`), or checks it on encrypted content. Rejects with
+   * `wrongPasswordOrCorrupt` to ask again.
+   */
+  unlock: (session: number, password: string) => invoke<void>("unlock", { session, password }),
   resolveConflict: (job: number, choice: ConflictChoice, applyToAll: boolean) =>
     invoke<void>("resolve_conflict", { job, choice, applyToAll }),
   cancelJob: (job: number) => invoke<void>("cancel_job", { job }),

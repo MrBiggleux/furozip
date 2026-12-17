@@ -87,6 +87,7 @@ pub fn run() {
             commands::view_rows,
             commands::extract,
             commands::open_entry,
+            commands::unlock,
             commands::resolve_conflict,
             commands::cancel_job,
             commands::reveal_job,
@@ -105,6 +106,8 @@ pub fn run() {
                 if let Some(state) = app.try_state::<AppState>() {
                     // a running extraction stops and removes its staging folder
                     state.jobs.cancel_all_and_wait();
+                    // wipes the password
+                    state.sessions.close();
                     if let Err(e) = state.journal.sweep() {
                         eprintln!("staging folders not removed: {e}");
                     }

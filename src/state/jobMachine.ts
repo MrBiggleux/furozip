@@ -1,8 +1,14 @@
 import type { AppError } from "../ipc/bindings/AppError";
 import type { Conflict } from "../ipc/bindings/Conflict";
+import type { ExtractTarget } from "../ipc/bindings/ExtractTarget";
 import type { JobEvent } from "../ipc/bindings/JobEvent";
 
-export type JobKind = "extract" | "open";
+/** What was asked for: kept to ask again once the password is known. */
+export type JobRequest =
+  | { kind: "extract"; session: number; target: ExtractTarget }
+  | { kind: "open"; session: number; view: number; index: number };
+
+export type JobKind = JobRequest["kind"];
 
 /** Where a running job stands, as last reported by Rust. */
 interface Running {
@@ -24,6 +30,11 @@ export type JobState =
   | { status: "idle"; run: number }
   /** Asked for; Rust may still be showing the folder panel. Nothing on screen yet. */
   | { status: "waiting"; run: number; kind: JobKind }
+  /**
+   * Rust answered `passwordRequired`: the dialog asks, `unlock` checks, and the
+   * same request starts again. `checking`: a password is on its way.
+   */
+  | { status: "password"; run: number; kind: JobKind; request: JobRequest; checking: boolean; error: AppError | null }
   | ({ status: "running" } & Running)
   | ({ status: "conflict"; conflict: Conflict } & Running)
   | { status: "done"; run: number; kind: JobKind; job: number; destination: string; written: number; skipped: number }
@@ -34,6 +45,11 @@ export type JobAction =
   | { type: "start"; run: number; kind: JobKind }
   /** The command answered: `started` false means nothing will come (panel cancelled). */
   | { type: "settled"; run: number; started: boolean }
+  | { type: "needsPassword"; run: number; request: JobRequest }
+  | { type: "checkPassword" }
+  | { type: "passwordRejected"; error: AppError }
+  /** The password dialog was cancelled. */
+  | { type: "abandon" }
   | { type: "event"; run: number; event: JobEvent }
   /** The conflict was answered: back to running until the next event. */
   | { type: "answered" }
@@ -42,7 +58,12 @@ export type JobAction =
 export const initialJobState: JobState = { status: "idle", run: 0 };
 
 export function isBusy(state: JobState): boolean {
-  return state.status === "waiting" || state.status === "running" || state.status === "conflict";
+  return (
+    state.status === "waiting" ||
+    state.status === "password" ||
+    state.status === "running" ||
+    state.status === "conflict"
+  );
 }
 
 function running(state: JobState): Running | null {
@@ -65,6 +86,18 @@ export function jobReducer(state: JobState, action: JobAction): JobState {
     case "settled":
       if (action.run !== state.run || action.started || state.status !== "waiting") return state;
       return { status: "idle", run: state.run };
+    case "needsPassword":
+      if (action.run !== state.run || state.status !== "waiting") return state;
+      return { status: "password", run: state.run, kind: state.kind, request: action.request, checking: false, error: null };
+    case "checkPassword":
+      return state.status === "password" && !state.checking ? { ...state, checking: true, error: null } : state;
+    case "passwordRejected":
+      if (state.status !== "password") return state;
+      // `cancelled`: the archive was replaced meanwhile, nothing left to unlock
+      if (action.error.kind === "cancelled") return { status: "idle", run: state.run };
+      return { ...state, checking: false, error: action.error };
+    case "abandon":
+      return state.status === "password" && !state.checking ? { status: "idle", run: state.run } : state;
     case "answered": {
       const current = running(state);
       return state.status === "conflict" && current ? { status: "running", ...current } : state;
@@ -72,7 +105,7 @@ export function jobReducer(state: JobState, action: JobAction): JobState {
     case "dismiss":
       return isBusy(state) ? state : { status: "idle", run: state.run };
     case "event":
-      if (action.run !== state.run || state.status === "idle") return state;
+      if (action.run !== state.run || state.status === "idle" || state.status === "password") return state;
       return onEvent(state, action.event);
     default: {
       const unhandled: never = action;
@@ -81,7 +114,7 @@ export function jobReducer(state: JobState, action: JobAction): JobState {
   }
 }
 
-function onEvent(state: Exclude<JobState, { status: "idle" }>, event: JobEvent): JobState {
+function onEvent(state: Exclude<JobState, { status: "idle" | "password" }>, event: JobEvent): JobState {
   const { run, kind } = state;
   const current = running(state);
   switch (event.kind) {

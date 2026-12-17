@@ -32,6 +32,7 @@ export function JobPanel({ jobs }: { jobs: Jobs }) {
   switch (state.status) {
     case "idle":
     case "waiting":
+    case "password":
       return null;
     case "running":
     case "conflict": {

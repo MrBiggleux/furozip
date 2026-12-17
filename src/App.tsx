@@ -6,13 +6,14 @@ import { Welcome } from "./components/Welcome";
 import { Browser } from "./features/browser/Browser";
 import { ConflictDialog } from "./features/jobs/ConflictDialog";
 import { JobPanel } from "./features/jobs/JobPanel";
+import { PasswordDialog } from "./features/password/PasswordDialog";
+import { PasswordForm } from "./features/password/PasswordForm";
 import { useTheme } from "./hooks/useTheme";
 import { I18nProvider, useT } from "./i18n";
 import { useFormat } from "./i18n/format";
 import { commands, inTauri, type Preferences, useRustEvent } from "./ipc";
 import { errorMessage } from "./ipc/errors";
-import type { ArchiveState } from "./state/archiveMachine";
-import { useArchive } from "./state/useArchive";
+import { type ArchiveHandle, useArchive } from "./state/useArchive";
 import { type Jobs, useJobs } from "./state/useJobs";
 
 /** Outside Tauri (plain `npm run dev` in a browser): follow the browser. */
@@ -63,10 +64,19 @@ function Shell({ preferences }: { preferences: Preferences }) {
 
   return (
     <main className="app">
-      <ArchiveView state={archive} jobs={jobs} />
+      <ArchiveView archive={archive} jobs={jobs} />
       <JobPanel jobs={jobs} />
       {jobs.state.status === "conflict" && (
         <ConflictDialog conflict={jobs.state.conflict} onAnswer={jobs.answer} onStop={jobs.cancel} />
+      )}
+      {jobs.state.status === "password" && (
+        <PasswordDialog
+          kind={jobs.state.kind}
+          checking={jobs.state.checking}
+          error={jobs.state.error}
+          onSubmit={jobs.unlock}
+          onCancel={jobs.abandon}
+        />
       )}
       <DropOverlay visible={dragging} />
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
@@ -75,18 +85,27 @@ function Shell({ preferences }: { preferences: Preferences }) {
 }
 
 /** One screen per state; the `never` line proves every state has one. */
-function ArchiveView({ state, jobs }: { state: ArchiveState; jobs: Jobs }) {
+function ArchiveView({ archive, jobs }: { archive: ArchiveHandle; jobs: Jobs }) {
   const t = useT();
   const format = useFormat();
+  const { state } = archive;
   switch (state.status) {
     case "idle":
       return <Welcome />;
     case "analyzing":
       return <StatePanel kind="busy" title={t("analyzing.title", { name: state.name })} />;
+    // one screen for both: the form stays in place while Rust checks
     case "locked":
+    case "unlocking":
       return (
         <StatePanel kind="locked" title={t("locked.title", { name: state.name })}>
           <p>{t("locked.body")}</p>
+          <PasswordForm
+            error={state.status === "locked" ? state.error : null}
+            busy={state.status === "unlocking"}
+            submitLabel={t("password.unlock")}
+            onSubmit={archive.unlock}
+          />
         </StatePanel>
       );
     case "failed":

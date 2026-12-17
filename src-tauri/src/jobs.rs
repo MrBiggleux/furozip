@@ -8,7 +8,7 @@
 //! what to reveal in the Finder until the UI asks for it.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use furozip_core::AppError;
 use furozip_core::archive::Archive;
@@ -22,7 +22,7 @@ use tokio::sync::oneshot;
 use ts_rs::TS;
 
 use crate::locales;
-use crate::session::ViewId;
+use crate::session::{Target, ViewId};
 use crate::state::AppState;
 
 pub type JobId = u64;
@@ -237,15 +237,20 @@ pub async fn pick_destination<R: Runtime>(
 }
 
 /// Starts a job in the background. `false`: another one runs, nothing started.
+/// The job holds the password only while it runs.
 pub fn start<R: Runtime>(
     app: &AppHandle<R>,
     kind: JobKind,
     events: Channel<JobEvent>,
-    archive: Arc<Archive>,
-    selection: Selection,
+    target: Target<Selection>,
     destination: PathBuf,
     shown: String,
 ) -> bool {
+    let Target {
+        archive,
+        what: selection,
+        password,
+    } = target;
     let state = app.state::<AppState>();
     let Some((job, cancel)) = state.jobs.begin() else {
         return false;
@@ -271,7 +276,7 @@ pub fn start<R: Runtime>(
                         archive: &archive,
                         selection,
                         destination: &destination,
-                        password: None,
+                        password: password.as_deref(),
                     },
                     &state.journal,
                     &mut reporter,

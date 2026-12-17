@@ -34,3 +34,9 @@ export function errorMessage(t: Translate, error: AppError, size: (bytes: number
     }
   }
 }
+
+/** A rejected `invoke` carries the serialised `AppError`, or a plain string from Tauri itself. */
+export function asAppError(error: unknown): AppError {
+  if (typeof error === "object" && error !== null && "kind" in error) return error as AppError;
+  return { kind: "io", op: "ipc", detail: String(error) };
+}

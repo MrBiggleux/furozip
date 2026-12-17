@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { ExtractIcon, OpenIcon, WarningIcon } from "../../components/Icons";
+import { ExtractIcon, LockIcon, OpenIcon, WarningIcon } from "../../components/Icons";
 import { useDebounced } from "../../hooks/useDebounced";
 import { useT } from "../../i18n";
 import { useFormat } from "../../i18n/format";
@@ -64,6 +64,8 @@ export function Browser({ session, summary, jobs }: { session: number; summary: 
   };
 
   const unsafe = summary.unsafeEntries.length;
+  // "mixed": some entries use ZipCrypto too, and the weakest one counts
+  const weak = summary.encryption === "zipCrypto" || summary.encryption === "mixed";
   const selected = selection.selected.size;
   const canExtract = unsafe === 0 && !jobs.busy;
 
@@ -109,6 +111,13 @@ export function Browser({ session, summary, jobs }: { session: number; summary: 
           <span aria-hidden="true">{t("toolbar.extract")}</span>
         </button>
         <Breadcrumb crumbs={view?.breadcrumb ?? []} onGo={go} />
+        {weak && (
+          <span className="badge badge-weak" title={t("browser.weakHint")}>
+            <LockIcon />
+            {t("browser.weak")}
+            <span className="visually-hidden">{t("browser.weakHint")}</span>
+          </span>
+        )}
         <SearchField ref={searchField} value={search} onChange={setSearch} />
       </header>
 

@@ -73,4 +73,37 @@ describe("jobReducer", () => {
       error: { kind: "passwordRequired" },
     });
   });
+
+  describe("password at the first extraction", () => {
+    const request = { kind: "extract", session: 3, target: { kind: "all" } } as const;
+    const asked = play({ type: "start", run: 1, kind: "extract" }, { type: "needsPassword", run: 1, request });
+
+    it("asks, refuses a wrong password, then starts the same request again", () => {
+      expect(asked).toEqual({ status: "password", run: 1, kind: "extract", request, checking: false, error: null });
+      expect(isBusy(asked)).toBe(true);
+      let s = jobReducer(asked, { type: "checkPassword" });
+      expect(s).toMatchObject({ checking: true });
+      expect(jobReducer(s, { type: "abandon" })).toBe(s); // not while Rust checks
+      s = jobReducer(s, { type: "passwordRejected", error: { kind: "wrongPasswordOrCorrupt" } });
+      expect(s).toMatchObject({ status: "password", checking: false, error: { kind: "wrongPasswordOrCorrupt" } });
+      s = jobReducer(s, { type: "checkPassword" });
+      expect(s).toMatchObject({ checking: true, error: null });
+      s = jobReducer(s, { type: "start", run: 2, kind: "extract" });
+      expect(s).toEqual({ status: "waiting", run: 2, kind: "extract" });
+    });
+
+    it("can be abandoned, and ends when the archive was replaced", () => {
+      expect(jobReducer(asked, { type: "abandon" })).toEqual({ status: "idle", run: 1 });
+      const checking = jobReducer(asked, { type: "checkPassword" });
+      expect(jobReducer(checking, { type: "passwordRejected", error: { kind: "cancelled" } })).toEqual({
+        status: "idle",
+        run: 1,
+      });
+    });
+
+    it("ignores a late request for an older run", () => {
+      const s = play({ type: "start", run: 1, kind: "extract" }, { type: "start", run: 2, kind: "open" });
+      expect(jobReducer(s, { type: "needsPassword", run: 1, request })).toBe(s);
+    });
+  });
 });

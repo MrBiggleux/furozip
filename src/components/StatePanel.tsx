@@ -22,7 +22,12 @@ export function StatePanel({
       <h1>{title}</h1>
       {children}
       {kind !== "busy" && (
-        <button type="button" className="primary" onClick={() => void commands.pickArchive()}>
+        <button
+          type="button"
+          // when locked, unlocking is the main action
+          className={kind === "locked" ? "secondary" : "primary"}
+          onClick={() => void commands.pickArchive()}
+        >
           {t("failed.openOther")}
         </button>
       )}

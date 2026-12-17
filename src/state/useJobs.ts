@@ -1,19 +1,17 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
-import {
-  type AppError,
-  Channel,
-  type ConflictChoice,
-  commands,
-  type ExtractTarget,
-  type JobEvent,
-} from "../ipc";
-import { initialJobState, isBusy, type JobKind, type JobState, jobReducer } from "./jobMachine";
+import { Channel, type ConflictChoice, commands, type ExtractTarget, type JobEvent } from "../ipc";
+import { asAppError } from "../ipc/errors";
+import { initialJobState, isBusy, type JobRequest, type JobState, jobReducer } from "./jobMachine";
 
 export interface Jobs {
   state: JobState;
   busy: boolean;
   extract: (session: number, target: ExtractTarget) => void;
   open: (session: number, view: number, index: number) => void;
+  /** Answers the password dialog: checked by Rust, then the request starts again. */
+  unlock: (password: string) => void;
+  /** Closes the password dialog without extracting. */
+  abandon: () => void;
   answer: (choice: ConflictChoice, applyToAll: boolean) => void;
   cancel: () => void;
   reveal: () => void;
@@ -22,10 +20,17 @@ export interface Jobs {
 
 const ignore = () => {};
 
-/** A rejected `invoke` carries the serialised `AppError`, or a plain string from Tauri itself. */
-function asAppError(error: unknown): AppError {
-  if (typeof error === "object" && error !== null && "kind" in error) return error as AppError;
-  return { kind: "io", op: "ipc", detail: String(error) };
+function call(request: JobRequest, events: Channel<JobEvent>): Promise<boolean> {
+  switch (request.kind) {
+    case "extract":
+      return commands.extract(request.session, request.target, events);
+    case "open":
+      return commands.openEntry(request.session, request.view, request.index, events);
+    default: {
+      const unhandled: never = request;
+      return unhandled;
+    }
+  }
 }
 
 /**
@@ -46,18 +51,22 @@ export function useJobs(): Jobs {
     [],
   );
 
-  const start = (kind: JobKind, call: (events: Channel<JobEvent>) => Promise<boolean>) => {
-    if (isBusy(state)) return;
+  // No busy check here: retrying after a password starts from the `password` state.
+  const launch = (request: JobRequest) => {
     runs.current += 1;
     const run = runs.current;
     if (channel.current) channel.current.onmessage = ignore;
     // the handler is set before the channel travels to Rust: nothing is missed
     const events = new Channel<JobEvent>((event) => dispatch({ type: "event", run, event }));
     channel.current = events;
-    dispatch({ type: "start", run, kind });
-    call(events).then(
+    dispatch({ type: "start", run, kind: request.kind });
+    call(request, events).then(
       (started) => dispatch({ type: "settled", run, started }),
-      (error: unknown) => dispatch({ type: "event", run, event: { kind: "failed", error: asAppError(error) } }),
+      (reason: unknown) => {
+        const error = asAppError(reason);
+        if (error.kind === "passwordRequired") dispatch({ type: "needsPassword", run, request });
+        else dispatch({ type: "event", run, event: { kind: "failed", error } });
+      },
     );
   };
 
@@ -68,8 +77,22 @@ export function useJobs(): Jobs {
   return {
     state,
     busy: isBusy(state),
-    extract: (session, target) => start("extract", (events) => commands.extract(session, target, events)),
-    open: (session, view, index) => start("open", (events) => commands.openEntry(session, view, index, events)),
+    extract: (session, target) => {
+      if (!isBusy(state)) launch({ kind: "extract", session, target });
+    },
+    open: (session, view, index) => {
+      if (!isBusy(state)) launch({ kind: "open", session, view, index });
+    },
+    unlock: (password) => {
+      if (state.status !== "password" || state.checking) return;
+      const { request } = state;
+      dispatch({ type: "checkPassword" });
+      commands.unlock(request.session, password).then(
+        () => launch(request),
+        (reason: unknown) => dispatch({ type: "passwordRejected", error: asAppError(reason) }),
+      );
+    },
+    abandon: () => dispatch({ type: "abandon" }),
     answer: (choice, applyToAll) => {
       if (state.status !== "conflict") return;
       dispatch({ type: "answered" });

@@ -5,6 +5,9 @@
 //! asks for *views* (one folder, sorted, maybe filtered) and pages of rows.
 //! Every answer carries the ids it was made for: an answer for a replaced
 //! archive or view is dropped instead of being shown in the wrong place.
+//!
+//! The password, once given, stays here with the session and nowhere else: it
+//! is wiped (`SecretString`) when the session is replaced or the app quits.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -14,6 +17,7 @@ use furozip_core::archive::{Archive, ArchiveSummary, Opened};
 use furozip_core::engine::CancellationToken;
 use furozip_core::extract::Selection;
 use furozip_core::listing::EntryKind;
+use furozip_core::secret::Password;
 use furozip_core::tree::{Crumb, NodeId, Row, Sort};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -75,10 +79,28 @@ struct View {
 
 struct Current {
     id: SessionId,
+    path: PathBuf,
     cancel: CancellationToken,
     archive: Option<Arc<Archive>>,
+    /// Shared with a running job, which may outlive the session briefly.
+    password: Option<Arc<Password>>,
     view: Option<View>,
     last: ArchiveEvent,
+}
+
+/// What a job needs from the session.
+pub struct Target<T> {
+    pub archive: Arc<Archive>,
+    pub what: T,
+    pub password: Option<Arc<Password>>,
+}
+
+/// What `unlock` works on.
+pub struct Unlocking {
+    pub path: PathBuf,
+    pub cancel: CancellationToken,
+    /// `None`: the names are hidden, the archive is not open yet.
+    pub archive: Option<Arc<Archive>>,
 }
 
 #[derive(Default)]
@@ -98,7 +120,7 @@ impl Sessions {
     }
 
     /// A new session replaces the current one.
-    fn begin(&self, name: String) -> (SessionId, CancellationToken, ArchiveEvent) {
+    fn begin(&self, name: String, path: PathBuf) -> (SessionId, CancellationToken, ArchiveEvent) {
         let mut inner = self.lock();
         if let Some(previous) = inner.current.take() {
             previous.cancel.cancel();
@@ -109,8 +131,10 @@ impl Sessions {
         let event = ArchiveEvent::Opening { session: id, name };
         inner.current = Some(Current {
             id,
+            path,
             cancel: cancel.clone(),
             archive: None,
+            password: None,
             view: None,
             last: event.clone(),
         });
@@ -128,6 +152,47 @@ impl Sessions {
             }
             _ => false,
         }
+    }
+
+    /// The session `unlock` may work on; `None` if it was replaced, or is
+    /// still being analysed, or failed.
+    pub fn unlocking(&self, session: SessionId) -> Option<Unlocking> {
+        let inner = self.lock();
+        let current = inner.current.as_ref().filter(|c| c.id == session)?;
+        let archive = current.archive.clone();
+        if archive.is_none() && !matches!(current.last, ArchiveEvent::Locked { .. }) {
+            return None;
+        }
+        Some(Unlocking {
+            path: current.path.clone(),
+            cancel: current.cancel.clone(),
+            archive,
+        })
+    }
+
+    /// Keep a checked password, and the archive it opened (hidden names).
+    /// `false`: the session was replaced meanwhile; the password is dropped.
+    pub fn unlocked(
+        &self,
+        session: SessionId,
+        password: Password,
+        opened: Option<(Archive, ArchiveEvent)>,
+    ) -> bool {
+        let mut inner = self.lock();
+        let Some(current) = inner.current.as_mut().filter(|c| c.id == session) else {
+            return false;
+        };
+        current.password = Some(Arc::new(password));
+        if let Some((archive, event)) = opened {
+            current.archive = Some(Arc::new(archive));
+            current.last = event;
+        }
+        true
+    }
+
+    /// At quit: drop the archive and wipe its password.
+    pub fn close(&self) {
+        self.lock().current = None;
     }
 
     pub fn last_event(&self) -> Option<ArchiveEvent> {
@@ -188,7 +253,7 @@ impl Sessions {
         &self,
         session: SessionId,
         target: &ExtractTarget,
-    ) -> Option<(Arc<Archive>, Selection)> {
+    ) -> Option<Target<Selection>> {
         let inner = self.lock();
         let current = inner.current.as_ref().filter(|c| c.id == session)?;
         let archive = current.archive.clone()?;
@@ -208,23 +273,26 @@ impl Sessions {
                 Selection::Entries { base: v.dir, nodes }
             }
         };
-        Some((archive, selection))
+        Some(Target {
+            archive,
+            what: selection,
+            password: current.password.clone(),
+        })
     }
 
     /// The file at `index` of a view, for opening it; `None` for a folder or
     /// a link, or if the view was replaced.
-    pub fn file(
-        &self,
-        session: SessionId,
-        view: ViewId,
-        index: u32,
-    ) -> Option<(Arc<Archive>, NodeId)> {
+    pub fn file(&self, session: SessionId, view: ViewId, index: u32) -> Option<Target<NodeId>> {
         let inner = self.lock();
         let current = inner.current.as_ref().filter(|c| c.id == session)?;
         let archive = current.archive.clone()?;
         let v = current.view.as_ref().filter(|v| v.id == view)?;
         let id = *v.ids.get(index as usize)?;
-        (archive.tree.node(id).kind == EntryKind::File).then_some((archive, id))
+        (archive.tree.node(id).kind == EntryKind::File).then(|| Target {
+            archive,
+            what: id,
+            password: current.password.clone(),
+        })
     }
 
     /// Rows `start..end` of the current view; `None` if the view was replaced.
@@ -247,7 +315,7 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, path: PathBuf) {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let state = app.state::<AppState>();
-    let (id, cancel, opening) = state.sessions.begin(name.clone());
+    let (id, cancel, opening) = state.sessions.begin(name.clone(), path.clone());
     let _ = app.emit("archive", &opening);
 
     let app = app.clone();
@@ -303,8 +371,8 @@ mod tests {
     #[test]
     fn a_new_session_cancels_and_replaces_the_previous_one() {
         let sessions = Sessions::default();
-        let (first, cancel_first, _) = sessions.begin("a.zip".into());
-        let (second, _, _) = sessions.begin("b.zip".into());
+        let (first, cancel_first, _) = sessions.begin("a.zip".into(), "/a.zip".into());
+        let (second, _, _) = sessions.begin("b.zip".into(), "/b.zip".into());
         assert!(cancel_first.is_cancelled());
         assert_ne!(first, second);
         // the first analysis ends late: ignored
@@ -325,5 +393,26 @@ mod tests {
                 .open_view(first, NodeId::ROOT, Sort::default(), None)
                 .is_none()
         );
+        // still analysing: nothing to unlock yet
+        assert!(sessions.unlocking(second).is_none());
+        // a password for a replaced session is dropped, not kept
+        let password = Password::new("pw".into()).unwrap();
+        assert!(!sessions.unlocked(first, password, None));
+    }
+
+    #[test]
+    fn a_locked_session_can_be_unlocked_once_listed_as_locked() {
+        let sessions = Sessions::default();
+        let (id, _, _) = sessions.begin("x.7z".into(), "/x.7z".into());
+        let locked = ArchiveEvent::Locked {
+            session: id,
+            name: "x.7z".into(),
+        };
+        assert!(sessions.finish(id, None, locked));
+        let unlocking = sessions.unlocking(id).unwrap();
+        assert_eq!(unlocking.path, PathBuf::from("/x.7z"));
+        assert!(unlocking.archive.is_none());
+        sessions.close();
+        assert!(sessions.unlocking(id).is_none());
     }
 }
