@@ -1,9 +1,10 @@
-import { type SyntheticEvent, useEffect, useId, useRef } from "react";
+import { type SyntheticEvent, useId } from "react";
 import { LockIcon } from "../../components/Icons";
 import { useT } from "../../i18n";
 import type { AppError } from "../../ipc";
 import type { JobKind } from "../../state/jobMachine";
 import { PasswordForm } from "./PasswordForm";
+import { useModal } from "../../hooks/useModal";
 
 interface Props {
   kind: JobKind;
@@ -20,11 +21,7 @@ interface Props {
 export function PasswordDialog({ kind, checking, error, onSubmit, onCancel }: Props) {
   const t = useT();
   const titleId = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
+  const dialog = useModal();
 
   const cancel = (e: SyntheticEvent) => {
     e.preventDefault(); // Escape: closed by the job machine, not by the browser

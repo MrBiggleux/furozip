@@ -19,6 +19,7 @@ import {
   readEntry,
   visibleProblem,
 } from "./createForm";
+import { useModal } from "../../hooks/useModal";
 
 interface Props {
   offer: CreateOffer;
@@ -56,7 +57,7 @@ function ItemIcon({ item }: { item: SourceItem }) {
 export function CreateDialog({ offer, busy, onCreate, onClose }: Props) {
   const t = useT();
   const format = useFormat();
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModal();
   const nameField = useRef<HTMLInputElement>(null);
   const password = useRef<HTMLInputElement>(null);
   const confirmation = useRef<HTMLInputElement>(null);
@@ -76,7 +77,6 @@ export function CreateDialog({ offer, busy, onCreate, onClose }: Props) {
   };
 
   useEffect(() => {
-    dialog.current?.showModal();
     // as in the Finder: the name is ready to be typed over
     nameField.current?.select();
   }, []);

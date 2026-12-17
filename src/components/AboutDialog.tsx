@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import icon from "../../src-tauri/icons/app-icon.svg";
 import { type MessageKey, useT } from "../i18n";
 import { type About, commands } from "../ipc";
 import type { LicenseId } from "../ipc/bindings/LicenseId";
+import { useModal } from "../hooks/useModal";
 
 const licenseTitle: Record<LicenseId, MessageKey> = {
   furozip: "about.license.furozip",
@@ -16,12 +17,8 @@ const licenseTitle: Record<LicenseId, MessageKey> = {
 export function AboutDialog({ onClose }: { onClose: () => void }) {
   const t = useT();
   const titleId = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModal();
   const [about, setAbout] = useState<About | null>(null);
-
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
 
   useEffect(() => {
     let live = true;

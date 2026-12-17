@@ -1,7 +1,8 @@
-import { type SyntheticEvent, useEffect, useId, useRef, useState } from "react";
+import { type SyntheticEvent, useId, useState } from "react";
 import { useT } from "../../i18n";
 import { useFormat } from "../../i18n/format";
 import type { Conflict, ConflictChoice, ItemInfo } from "../../ipc";
+import { useModal } from "../../hooks/useModal";
 
 interface Props {
   conflict: Conflict;
@@ -18,13 +19,9 @@ export function ConflictDialog({ conflict, onAnswer, onStop }: Props) {
   const t = useT();
   const titleId = useId();
   const allId = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModal();
   const [applyToAll, setApplyToAll] = useState(false);
   const folderKept = conflict.existing.kind === "dir";
-
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
 
   const answer = (choice: ConflictChoice) => onAnswer(choice, applyToAll);
   const onCancel = (e: SyntheticEvent) => {

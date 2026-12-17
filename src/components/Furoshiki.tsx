@@ -78,7 +78,7 @@ export function Unwrapping({ onDone }: { onDone: () => void }) {
   };
 
   return (
-    <div className="unwrapping" onAnimationEnd={ended}>
+    <div className="unwrapping" aria-hidden="true" onAnimationEnd={ended}>
       <Furoshiki mode="unwrap" size={56} />
     </div>
   );

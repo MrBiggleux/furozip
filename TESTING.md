@@ -270,6 +270,43 @@ printf 'un\n' > Note.txt
 - [ ] Dark theme and English; « Réduire les animations »: the form fades in, the password
       fields appear without sliding.
 
+## Step 8: furoshiki, file types and polish (macOS)
+
+A sample with one file of each kind:
+
+```bash
+mkdir -p ~/Desktop/fz8/Types/Dossier && cd ~/Desktop/fz8/Types
+for f in photo.jpg film.mov chanson.mp3 rapport.pdf notes.txt lettre.docx budget.xlsx \
+  slides.key App.tsx sauvegarde.zip installeur.dmg police.otf outil.exe README; do printf x > "$f"; done
+ln -s notes.txt lien.txt && cd .. && ditto -c -k --keepParent Types Types.zip
+```
+
+- [ ] `Types.zip`: each file has its coloured icon (image green, video purple, audio pink,
+      PDF red, text grey-blue, document blue, spreadsheet green, slides orange, code indigo,
+      archive amber, disk image grey, font teal, program slate); `README` the plain page;
+      `lien.txt` the link arrow. The inspector shows the same icon in large, and the
+      archive itself with the archive icon.
+- [ ] Select a row with the list focused: its icon turns white with the text. Dark theme:
+      the colours stay readable.
+- [ ] Open a large archive (a few hundred MB): while it is read, the tied bundle breathes
+      under « Lecture de … ». Then the bundle unties, its four corners open, the contents
+      appear, the cloth fades and the list is there (about 0.8 s). Clicking or typing
+      during the animation already works on the list.
+- [ ] Every opening unfolds once: from the panel, a drop, the Finder, after a password,
+      and from « Ouvrir » on a creation card.
+- [ ] Create an archive: the progress card shows the small bundle breathing; the
+      « créée » card ties it (corners fold, then the knot).
+- [ ] Réglages Système › Accessibilité › Affichage › Réduire les animations: the bundle
+      stays tied and still, opening is a plain fade, the creation form fades in, the
+      password fields appear without sliding, the drop zones do not grow.
+- [ ] Focus comes back: open À propos (from the menu) with the list focused, close it with
+      Escape: the list has the focus again. Same for the creation form (Escape or
+      « Annuler »), the password dialog and the conflict dialog.
+- [ ] A whole session without the mouse: ⌘O, arrows in the list, Return opens a folder,
+      ⌘↑ goes up, ⌘E extracts, ⌘N creates (Tab through the form, Return), ⌘Q.
+- [ ] VoiceOver (⌘F5) on the list, the inspector, the creation form and a job card: every
+      control is announced with its name; the animations are not announced.
+
 ## Acceptance criteria (V1)
 
 | Criterion | Where it is verified |
@@ -287,4 +324,6 @@ printf 'un\n' > Note.txt
 | Encrypted creation: AES-256, names hidden in 7z | core: `passwords_protect_content_and_names`; UI: `createForm.test.ts` (double entry, ASCII for ZIP, none for TAR) |
 | Temp folder empty after close and after a crash | core: `temp::tests`, `staging::tests`; app: step 3 and step 5 checks above |
 | Previews never write to disk | core: `inspector_details_and_previews` (bytes read from 7zz's stdout, text cut at 256 KiB, image refused over 32 MiB); app: step 6 bis checks above |
+| Animations respect « Réduire les animations » | CSS `prefers-reduced-motion` rules for every animation; app: step 8 checks above |
+| Fully usable from the keyboard | UI: native dialogs (`useModal` gives the focus back), radios and buttons; app: step 3 to step 8 checks above |
 | Everything else | added as the steps land |
