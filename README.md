@@ -3,7 +3,7 @@
 A desktop archive explorer for macOS, in the spirit of 7-Zip. The name comes
 from the *furoshiki*, the Japanese wrapping cloth.
 
-> Work in progress. Step 4 of the plan: opening and browsing archives.
+> Work in progress. Step 5 of the plan: extraction.
 
 ## Principles
 
@@ -30,8 +30,9 @@ cargo run --release -p furozip-core --example gen_fixtures -- ~/Desktop/fixtures
 
 `crates/core` holds everything that does not need a window: the 7zz runner
 (`engine`), the `-slt` parser (`listing`), the in-memory tree with sort and search
-(`tree`), the safety checks (`safety`), passwords (`secret`), errors (`error`) and
-the private temporary folder (`temp`).
+(`tree`), the safety checks (`safety`), extraction through a staging folder with
+conflicts and cancellation (`extract`, `staging`), passwords (`secret`), errors
+(`error`) and the private temporary folder (`temp`).
 
 `src-tauri` is the shell: window, native menus, preferences, and the only
 commands the web view may call (`build.rs` + `capabilities/main.json`).

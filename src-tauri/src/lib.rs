@@ -2,6 +2,7 @@
 //! the commands the UI may call. Rust decides, React displays.
 
 mod commands;
+mod jobs;
 mod locales;
 mod menu;
 mod prefs;
@@ -25,6 +26,13 @@ pub fn run() {
             let temp = furozip_core::temp::PrivateTemp::open(
                 std::env::temp_dir().join(&app.config().identifier),
             )?;
+            // staging folders a crash left in some destination
+            let journal = furozip_core::staging::Journal::new(
+                app.path().app_local_data_dir()?.join("staging.txt"),
+            );
+            if let Err(e) = journal.sweep() {
+                eprintln!("staging folders not removed: {e}");
+            }
             let choices_file = app.path().app_config_dir()?.join("preferences.json");
             let choices = Choices::load(&choices_file);
             app.manage(AppState {
@@ -34,6 +42,8 @@ pub fn run() {
                 choices: Mutex::new(choices),
                 system_languages: sys_locale::get_locales().collect(),
                 sessions: Default::default(),
+                jobs: Default::default(),
+                journal,
             });
             apply_preferences(app.handle())?;
             // a file given on the command line (`npm run tauri dev -- -- some.zip`)
@@ -75,6 +85,11 @@ pub fn run() {
             commands::archive_state,
             commands::open_view,
             commands::view_rows,
+            commands::extract,
+            commands::open_entry,
+            commands::resolve_conflict,
+            commands::cancel_job,
+            commands::reveal_job,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Furozip")
@@ -87,10 +102,15 @@ pub fn run() {
                 }
             }
             tauri::RunEvent::Exit => {
-                if let Some(state) = app.try_state::<AppState>()
-                    && let Err(e) = state.temp.purge()
-                {
-                    eprintln!("private folder not emptied: {e}");
+                if let Some(state) = app.try_state::<AppState>() {
+                    // a running extraction stops and removes its staging folder
+                    state.jobs.cancel_all_and_wait();
+                    if let Err(e) = state.journal.sweep() {
+                        eprintln!("staging folders not removed: {e}");
+                    }
+                    if let Err(e) = state.temp.purge() {
+                        eprintln!("private folder not emptied: {e}");
+                    }
                 }
             }
             _ => {}

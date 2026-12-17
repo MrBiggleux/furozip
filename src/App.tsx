@@ -4,12 +4,16 @@ import { DropOverlay } from "./components/DropOverlay";
 import { StatePanel } from "./components/StatePanel";
 import { Welcome } from "./components/Welcome";
 import { Browser } from "./features/browser/Browser";
+import { ConflictDialog } from "./features/jobs/ConflictDialog";
+import { JobPanel } from "./features/jobs/JobPanel";
 import { useTheme } from "./hooks/useTheme";
 import { I18nProvider, useT } from "./i18n";
+import { useFormat } from "./i18n/format";
 import { commands, inTauri, type Preferences, useRustEvent } from "./ipc";
 import { errorMessage } from "./ipc/errors";
 import type { ArchiveState } from "./state/archiveMachine";
 import { useArchive } from "./state/useArchive";
+import { type Jobs, useJobs } from "./state/useJobs";
 
 /** Outside Tauri (plain `npm run dev` in a browser): follow the browser. */
 const browserPreferences: Preferences = {
@@ -52,12 +56,18 @@ function Shell({ preferences }: { preferences: Preferences }) {
     if (action === "about") setAboutOpen(true);
   });
   const archive = useArchive();
+  // jobs outlive the archive view: an extraction goes on if another archive is opened
+  const jobs = useJobs();
   const [dragging, setDragging] = useState(false);
   useRustEvent("drag-hover", setDragging);
 
   return (
     <main className="app">
-      <ArchiveView state={archive} />
+      <ArchiveView state={archive} jobs={jobs} />
+      <JobPanel jobs={jobs} />
+      {jobs.state.status === "conflict" && (
+        <ConflictDialog conflict={jobs.state.conflict} onAnswer={jobs.answer} onStop={jobs.cancel} />
+      )}
       <DropOverlay visible={dragging} />
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
     </main>
@@ -65,8 +75,9 @@ function Shell({ preferences }: { preferences: Preferences }) {
 }
 
 /** One screen per state; the `never` line proves every state has one. */
-function ArchiveView({ state }: { state: ArchiveState }) {
+function ArchiveView({ state, jobs }: { state: ArchiveState; jobs: Jobs }) {
   const t = useT();
+  const format = useFormat();
   switch (state.status) {
     case "idle":
       return <Welcome />;
@@ -81,11 +92,11 @@ function ArchiveView({ state }: { state: ArchiveState }) {
     case "failed":
       return (
         <StatePanel kind="failed" title={t("failed.title", { name: state.name })}>
-          <p>{errorMessage(t, state.error)}</p>
+          <p>{errorMessage(t, state.error, format.size)}</p>
         </StatePanel>
       );
     case "open":
-      return <Browser key={state.session} session={state.session} summary={state.summary} />;
+      return <Browser key={state.session} session={state.session} summary={state.summary} jobs={jobs} />;
     default: {
       const unhandled: never = state;
       return unhandled;

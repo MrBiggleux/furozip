@@ -12,12 +12,14 @@ use std::sync::{Arc, Mutex};
 use furozip_core::AppError;
 use furozip_core::archive::{Archive, ArchiveSummary, Opened};
 use furozip_core::engine::CancellationToken;
+use furozip_core::extract::Selection;
 use furozip_core::listing::EntryKind;
 use furozip_core::tree::{Crumb, NodeId, Row, Sort};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use ts_rs::TS;
 
+use crate::jobs::ExtractTarget;
 use crate::state::AppState;
 
 pub type SessionId = u64;
@@ -178,6 +180,51 @@ impl Sessions {
             ids,
         });
         Some(info)
+    }
+
+    /// What an extraction of `target` covers; `None` if the session or the view
+    /// was replaced, or if the selection is empty.
+    pub fn selection(
+        &self,
+        session: SessionId,
+        target: &ExtractTarget,
+    ) -> Option<(Arc<Archive>, Selection)> {
+        let inner = self.lock();
+        let current = inner.current.as_ref().filter(|c| c.id == session)?;
+        let archive = current.archive.clone()?;
+        let selection = match target {
+            ExtractTarget::All => Selection::All,
+            ExtractTarget::Selection { view, ranges } => {
+                let v = current.view.as_ref().filter(|v| v.id == *view)?;
+                let mut nodes = Vec::new();
+                for &(start, end) in ranges {
+                    let end = (end as usize).min(v.ids.len());
+                    let start = (start as usize).min(end);
+                    nodes.extend_from_slice(&v.ids[start..end]);
+                }
+                if nodes.is_empty() {
+                    return None;
+                }
+                Selection::Entries { base: v.dir, nodes }
+            }
+        };
+        Some((archive, selection))
+    }
+
+    /// The file at `index` of a view, for opening it; `None` for a folder or
+    /// a link, or if the view was replaced.
+    pub fn file(
+        &self,
+        session: SessionId,
+        view: ViewId,
+        index: u32,
+    ) -> Option<(Arc<Archive>, NodeId)> {
+        let inner = self.lock();
+        let current = inner.current.as_ref().filter(|c| c.id == session)?;
+        let archive = current.archive.clone()?;
+        let v = current.view.as_ref().filter(|v| v.id == view)?;
+        let id = *v.ids.get(index as usize)?;
+        (archive.tree.node(id).kind == EntryKind::File).then_some((archive, id))
     }
 
     /// Rows `start..end` of the current view; `None` if the view was replaced.

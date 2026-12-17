@@ -32,7 +32,10 @@ export function formatDate(locale: string, seconds: number): string {
 
 export interface Formatters {
   size: (bytes: number) => string;
+  /** An archive date: wall clock, as stored. */
   date: (seconds: number) => string;
+  /** A real instant (a file on disk): shown in the Mac's time zone. */
+  instant: (seconds: number) => string;
   plural: (key: PluralKey, count: number, vars?: Vars) => string;
 }
 
@@ -41,9 +44,11 @@ export function useFormat(): Formatters {
   const locale = useLocale();
   return useMemo(() => {
     const dates = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+    const instants = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
     return {
       size: (bytes) => formatSize(locale, bytes),
       date: (seconds) => dates.format(seconds * 1000),
+      instant: (seconds) => instants.format(seconds * 1000),
       plural: (key, count, vars) => translatePlural(locale, key, count, vars),
     };
   }, [locale]);

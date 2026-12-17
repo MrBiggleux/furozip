@@ -91,16 +91,59 @@ Make the test archives once:
       then the app in `target/debug/bundle/macos`): Open With lists Furozip for .zip,
       .7z, .rar, .tar.gz…; for .dmg and .iso it is offered but never the default.
 
+## Step 5: extraction (macOS)
+
+Archives for these checks, made in an empty folder with a sibling `outside/` folder that
+must stay empty:
+
+```bash
+mkdir -p ~/Desktop/fz5/outside && cd ~/Desktop/fz5
+mkdir -p Projet/docs/sub && echo readme > Projet/docs/readme.txt && echo b > Projet/docs/sub/b.txt && echo root > Projet/root.txt
+(cd Projet && zip -qr ../Projet.zip .)          # several items at the root
+echo evil > ../evil.txt && tar -cPf evil-dotdot.tar ../evil.txt && rm ../evil.txt
+ln -s ../../outside escape && tar -cf evil-link.tar escape && rm escape
+head -c 100000000 /dev/urandom | base64 > big.txt
+~/Repositories/furozip/src-tauri/binaries/7zz-aarch64-apple-darwin a -m0=PPMd -mx9 -mmt=1 Big.7z big.txt && rm big.txt
+```
+
+- [ ] `Projet.zip`, Extract (no selection) → the « Extraire vers » panel opens in the
+      archive's folder; the result is a folder `Projet` holding `docs/` and `root.txt`.
+      The card says « 3 fichiers extraits »; « Afficher dans le Finder » selects `Projet`.
+- [ ] Same again into the same folder: the conflict dialog names `root.txt`, shows both
+      sizes and dates. Keep Both → `root 2.txt`; Skip → the old file stays; Replace →
+      overwritten. « Appliquer à tous » asks no more. Escape or Stop: nothing new written.
+- [ ] A file named `Projet` already in the destination → the folder is `Projet 2`.
+- [ ] Select `docs/sub/b.txt` from inside `docs` (⌘E, or Extract): only `sub/b.txt` is
+      written, relative to the folder shown. ⇧⌘E extracts everything whatever the
+      selection. Both are in the Fichier menu; ⌘O is back there too.
+- [ ] Double-click `root.txt`: it opens read-only in TextEdit (saving asks for a copy).
+      Its copy lives in the private temp folder, which is empty after ⌘Q.
+- [ ] `Big.7z`: progress moves, the current name shows; Cancel → « Extraction annulée »,
+      and `ls -A` in the destination shows no `.furozip-*` and no partial file.
+- [ ] Crash: start `Big.7z` again, then `pkill -9 furozip`. A `.furozip-*` folder is left
+      in the destination; it is gone after the next launch.
+- [ ] `evil-dotdot.tar` and `evil-link.tar`: the Extract button is disabled and the
+      unsafe-entries banner shows; `outside/` and the folder above stay empty.
+- [ ] Quarantine: download any ZIP with Safari, extract it, then
+      `xattr -p com.apple.quarantine <extracted file>` prints the same value as on the
+      archive. An archive made locally has no attribute, and neither do its files.
+- [ ] Free space: `hdiutil create -size 10m -fs APFS -volname Tiny ~/Desktop/tiny.dmg`,
+      open it, extract `Big.7z` onto `/Volumes/Tiny` → « Espace libre insuffisant » with
+      both sizes, nothing written.
+- [ ] Keyboard: Tab reaches Extract; in the conflict dialog, Return replaces, Tab moves
+      between buttons, Escape stops. The card's buttons are reachable too.
+
 ## Acceptance criteria (V1)
 
 | Criterion | Where it is verified |
 |---|---|
 | Password absent from processes, logs and disk | engine: never in argv (`engine_password`); app: step 6 checks below |
-| No hostile archive writes outside the destination | engine: `engine_hostile`; app: step 5 |
-| No partial file after cancellation | engine shows 7zz leaves them (`cancel_with_*`); app: step 5 |
+| No hostile archive writes outside the destination | engine: `engine_hostile`; core: `hostile_archives_write_nothing_anywhere`, `a_selected_link_may_not_point_above_the_selection`; app: step 5 checks above |
+| No partial file after cancellation | core: `cancelling_while_7zz_writes_leaves_nothing`, `stopping_at_a_conflict_leaves_no_partial_state`; app: step 5 checks above |
+| A selection writes only the chosen files | core: `a_selection_writes_only_the_chosen_entries_relative_to_the_folder_shown`, `implicit_folders_can_be_selected` |
 | 100k files displayed in under 2 s | core share < 500 ms (`core_perf`, release); app: step 4 checks above |
 | No name visible before the password when hidden | core: `hidden_names_lock_then_unlock_with_retry`; app: step 6 |
 | Retry possible without reopening | core: same test (open again with another password); app: step 6 |
 | Accented names intact after create + extract | engine: `accented_names_round_trip_byte_for_byte`; app: step 7 |
-| Temp folder empty after close and after a crash | core: `temp::tests`; app: step 3 checks above |
+| Temp folder empty after close and after a crash | core: `temp::tests`, `staging::tests`; app: step 3 and step 5 checks above |
 | Everything else | added as the steps land |

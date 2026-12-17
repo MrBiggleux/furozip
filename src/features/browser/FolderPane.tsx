@@ -1,10 +1,10 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useId, useReducer, useRef } from "react";
+import { type Dispatch, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useId, useRef } from "react";
 import { FileIcon, FolderIcon, LinkIcon, LockIcon, SortArrow } from "../../components/Icons";
 import { type MessageKey, useT } from "../../i18n";
 import { useFormat } from "../../i18n/format";
 import type { NodeId, Row, Sort, SortKey, ViewInfo } from "../../ipc";
-import { emptySelection, selectionReducer } from "./selection";
+import type { Selection, SelectionAction } from "./selection";
 import { useRowPages } from "./useRowPages";
 
 const ROW = 26;
@@ -31,22 +31,38 @@ interface Props {
   query: string;
   sort: Sort;
   onSort: (sort: Sort) => void;
+  /** Owned by Browser, which extracts it; reset there for each new view. */
+  selection: Selection;
+  dispatch: Dispatch<SelectionAction>;
   onOpenDir: (id: NodeId) => void;
+  /** A file: open a read-only copy in its default app. */
+  onOpenFile: (index: number) => void;
   onParent: () => void;
   footer: (selected: number) => ReactNode;
 }
 
 /**
  * One folder (or search result) as a virtualized grid: only the rows on screen
- * exist in the DOM, and only their pages are fetched from Rust. The whole pane
- * is keyed by the view id, so a new folder starts with a fresh selection.
+ * exist in the DOM, and only their pages are fetched from Rust. The pane is
+ * keyed by the view id, so a new folder starts scrolled to the top.
  */
-export function FolderPane({ session, view, query, sort, onSort, onOpenDir, onParent, footer }: Props) {
+export function FolderPane({
+  session,
+  view,
+  query,
+  sort,
+  onSort,
+  selection,
+  dispatch,
+  onOpenDir,
+  onOpenFile,
+  onParent,
+  footer,
+}: Props) {
   const t = useT();
   const format = useFormat();
   const ids = useId();
   const scroller = useRef<HTMLDivElement>(null);
-  const [selection, dispatch] = useReducer(selectionReducer, emptySelection);
   const searching = query !== "";
   const columns = COLUMNS.filter((c) => searching || c.key !== "location");
 
@@ -73,8 +89,10 @@ export function FolderPane({ session, view, query, sort, onSort, onOpenDir, onPa
 
   const rowId = (index: number) => `${ids}-row-${index}`;
 
-  const open = (row: Row | undefined) => {
+  const open = (index: number) => {
+    const row = rowAt(index);
     if (row?.kind === "dir") onOpenDir(row.id);
+    else if (row?.kind === "file") onOpenFile(index);
   };
 
   const move = (to: number, extend: boolean) => dispatch({ type: "move", to, extend, count: view.count });
@@ -85,7 +103,7 @@ export function FolderPane({ session, view, query, sort, onSort, onOpenDir, onPa
     const at = selection.active;
     switch (e.key) {
       case "ArrowDown":
-        if (cmd) open(rowAt(at));
+        if (cmd) open(at);
         else move(at < 0 ? 0 : at + 1, e.shiftKey);
         break;
       case "ArrowUp":
@@ -105,7 +123,7 @@ export function FolderPane({ session, view, query, sort, onSort, onOpenDir, onPa
         move(view.count - 1, e.shiftKey);
         break;
       case "Enter":
-        open(rowAt(at));
+        open(at);
         break;
       case "Backspace":
         onParent();
@@ -188,7 +206,7 @@ export function FolderPane({ session, view, query, sort, onSort, onOpenDir, onPa
                 className={`grid-row${selected ? " selected" : ""}${active ? " active" : ""}${row ? "" : " loading"}`}
                 style={{ transform: `translateY(${item.start}px)` }}
                 onMouseDown={(e) => onRowMouseDown(e, item.index)}
-                onDoubleClick={() => open(row)}
+                onDoubleClick={() => open(item.index)}
               >
                 {row ? <Cells row={row} searching={searching} format={format} t={t} /> : <span className="cell placeholder" />}
               </div>

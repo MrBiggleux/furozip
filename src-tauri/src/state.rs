@@ -2,8 +2,10 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use furozip_core::engine::Engine;
+use furozip_core::staging::Journal;
 use furozip_core::temp::PrivateTemp;
 
+use crate::jobs::Jobs;
 use crate::locales;
 use crate::prefs::{Choices, Preferences, resolve_language};
 use crate::session::Sessions;
@@ -16,6 +18,9 @@ pub struct AppState {
     pub choices: Mutex<Choices>,
     pub system_languages: Vec<String>,
     pub sessions: Sessions,
+    pub jobs: Jobs,
+    /// Staging folders in use, swept at startup and at quit.
+    pub journal: Journal,
 }
 
 impl AppState {

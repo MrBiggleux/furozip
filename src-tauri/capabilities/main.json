@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The main window: listen to Rust events and call Furozip's own commands. Archives are opened by Rust (open panel, drop, Finder); no file system, shell or dialog access from the web view.",
+  "description": "The main window: listen to Rust events and call Furozip's own commands. Archives are opened by Rust (open panel, drop, Finder) and extracted by Rust into a folder it asks for; the web view only names entries by id and receives progress through a channel. No file system, shell, dialog or opener access from the web view.",
   "windows": ["main"],
   "permissions": [
     "core:event:allow-listen",
@@ -11,6 +11,11 @@
     "allow-pick-archive",
     "allow-archive-state",
     "allow-open-view",
-    "allow-view-rows"
+    "allow-view-rows",
+    "allow-extract",
+    "allow-open-entry",
+    "allow-resolve-conflict",
+    "allow-cancel-job",
+    "allow-reveal-job"
   ]
 }

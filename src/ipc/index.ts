@@ -1,10 +1,13 @@
 // The only door to Rust. Types come from ./bindings, generated from the Rust
 // structs by ts-rs during `cargo test`: never edit them by hand.
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef } from "react";
 import type { About } from "./bindings/About";
 import type { ArchiveEvent } from "./bindings/ArchiveEvent";
+import type { ConflictChoice } from "./bindings/ConflictChoice";
+import type { ExtractTarget } from "./bindings/ExtractTarget";
+import type { JobEvent } from "./bindings/JobEvent";
 import type { MenuAction } from "./bindings/MenuAction";
 import type { NodeId } from "./bindings/NodeId";
 import type { Preferences } from "./bindings/Preferences";
@@ -12,10 +15,13 @@ import type { Row } from "./bindings/Row";
 import type { Sort } from "./bindings/Sort";
 import type { ViewInfo } from "./bindings/ViewInfo";
 
-export type { About, ArchiveEvent, MenuAction, NodeId, Preferences, Row, Sort, ViewInfo };
+export type { About, ArchiveEvent, ConflictChoice, ExtractTarget, JobEvent, MenuAction, NodeId, Preferences, Row, Sort, ViewInfo };
+export { Channel };
 export type { AppError } from "./bindings/AppError";
 export type { ArchiveSummary } from "./bindings/ArchiveSummary";
+export type { Conflict } from "./bindings/Conflict";
 export type { Crumb } from "./bindings/Crumb";
+export type { ItemInfo } from "./bindings/ItemInfo";
 export type { RowKind } from "./bindings/RowKind";
 export type { SortKey } from "./bindings/SortKey";
 
@@ -33,6 +39,20 @@ export const commands = {
   /** `null`: the view was replaced meanwhile. */
   viewRows: (session: number, view: number, start: number, end: number) =>
     invoke<Row[] | null>("view_rows", { session, view, start, end }),
+  /**
+   * Rust asks where with the folder panel, then reports on `events`.
+   * `false`: nothing started (panel cancelled, another job running).
+   */
+  extract: (session: number, target: ExtractTarget, events: Channel<JobEvent>) =>
+    invoke<boolean>("extract", { session, target, events }),
+  /** Opens a file of a view in its default app, from a read-only copy. */
+  openEntry: (session: number, view: number, index: number, events: Channel<JobEvent>) =>
+    invoke<boolean>("open_entry", { session, view, index, events }),
+  resolveConflict: (job: number, choice: ConflictChoice, applyToAll: boolean) =>
+    invoke<void>("resolve_conflict", { job, choice, applyToAll }),
+  cancelJob: (job: number) => invoke<void>("cancel_job", { job }),
+  /** Shows what a finished extraction wrote, selected in the Finder. */
+  revealJob: (job: number) => invoke<void>("reveal_job", { job }),
 };
 
 /** Events Rust emits, with their payloads. */

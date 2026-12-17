@@ -3,4 +3,4 @@
 /**
  * Menu commands the UI handles, sent as the `menu` event.
  */
-export type MenuAction = "about";
+export type MenuAction = "about" | "extractAll" | "extractSelection";

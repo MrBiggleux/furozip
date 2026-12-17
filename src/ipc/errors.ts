@@ -3,9 +3,10 @@ import type { AppError } from "./bindings/AppError";
 
 /**
  * One message per error kind. The `never` check makes this function fail to
- * compile when Rust adds a kind that the UI does not handle yet.
+ * compile when Rust adds a kind that the UI does not handle yet. `size`
+ * formats byte counts for the reader (`useFormat().size`).
  */
-export function errorMessage(t: Translate, error: AppError): string {
+export function errorMessage(t: Translate, error: AppError, size: (bytes: number) => string = String): string {
   switch (error.kind) {
     case "wrongPasswordOrCorrupt":
       return t("error.wrongPasswordOrCorrupt");
@@ -14,9 +15,11 @@ export function errorMessage(t: Translate, error: AppError): string {
     case "unsupported":
       return t("error.unsupported");
     case "notEnoughSpace":
-      return t("error.notEnoughSpace", { needed: error.needed, available: error.available });
+      return t("error.notEnoughSpace", { needed: size(error.needed), available: size(error.available) });
     case "unsafeEntries":
       return t("error.unsafeEntries");
+    case "passwordRequired":
+      return t("error.passwordRequired");
     case "invalidPassword":
       return t("error.invalidPassword");
     case "cancelled":

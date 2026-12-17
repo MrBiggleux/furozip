@@ -20,7 +20,9 @@ export type SelectionAction =
   | { type: "move"; to: number; extend: boolean; count: number }
   | { type: "click"; index: number; toggle: boolean; extend: boolean }
   | { type: "all"; count: number }
-  | { type: "clear" };
+  | { type: "clear" }
+  /** Another folder or search result: nothing selected, no focus. */
+  | { type: "reset" };
 
 export function selectionReducer(state: Selection, action: SelectionAction): Selection {
   switch (action.type) {
@@ -48,9 +50,25 @@ export function selectionReducer(state: Selection, action: SelectionAction): Sel
         : { active: Math.max(state.active, 0), anchor: 0, selected: range(0, action.count - 1) };
     case "clear":
       return { ...state, selected: new Set() };
+    case "reset":
+      return emptySelection;
     default: {
       const unhandled: never = action;
       return unhandled;
     }
   }
+}
+
+/**
+ * Selected indices as half-open `[start, end)` ranges, which is how Rust takes
+ * them: "everything" in a 100,000-row folder is one pair, not 100,000 numbers.
+ */
+export function toRanges(selected: ReadonlySet<number>): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
+  for (const index of [...selected].sort((a, b) => a - b)) {
+    const last = ranges.at(-1);
+    if (last && last[1] === index) last[1] = index + 1;
+    else ranges.push([index, index + 1]);
+  }
+  return ranges;
 }

@@ -81,3 +81,41 @@ export function SortArrow({ descending }: { descending: boolean }) {
     </Icon>
   );
 }
+
+/** An open box with an arrow coming out: extract. */
+export function ExtractIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path
+        d="M2 8.5v4.2c0 .7.6 1.3 1.3 1.3h9.4c.7 0 1.3-.6 1.3-1.3V8.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+      />
+      <path
+        d="M8 10.5V2M5 5l3-3 3 3"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Icon>
+  );
+}
+
+export function CheckIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path
+        d="m3.5 8.4 3 3 6-6.6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Icon>
+  );
+}

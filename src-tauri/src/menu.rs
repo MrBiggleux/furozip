@@ -12,6 +12,8 @@ use crate::state::AppState;
 
 const ABOUT: &str = "about";
 const OPEN: &str = "open";
+const EXTRACT_ALL: &str = "extractAll";
+const EXTRACT_SELECTION: &str = "extractSelection";
 const APPEARANCE: &str = "appearance.";
 const LANGUAGE: &str = "language.";
 const SYSTEM_LANGUAGE: &str = "language.system";
@@ -22,6 +24,9 @@ const SYSTEM_LANGUAGE: &str = "language.system";
 #[serde(rename_all = "camelCase")]
 pub enum MenuAction {
     About,
+    /// Ignored by the UI when no archive is open.
+    ExtractAll,
+    ExtractSelection,
 }
 
 pub fn build<R: Runtime>(
@@ -53,10 +58,26 @@ pub fn build<R: Runtime>(
         app,
         t("menu.file"),
         true,
-        &[&PredefinedMenuItem::close_window(
-            app,
-            Some(t("menu.closeWindow")),
-        )?],
+        &[
+            &MenuItem::with_id(app, OPEN, t("menu.open"), true, Some("CmdOrCtrl+O"))?,
+            &sep()?,
+            &MenuItem::with_id(
+                app,
+                EXTRACT_ALL,
+                t("menu.extractAll"),
+                true,
+                Some("CmdOrCtrl+Shift+E"),
+            )?,
+            &MenuItem::with_id(
+                app,
+                EXTRACT_SELECTION,
+                t("menu.extractSelection"),
+                true,
+                Some("CmdOrCtrl+E"),
+            )?,
+            &sep()?,
+            &PredefinedMenuItem::close_window(app, Some(t("menu.closeWindow")))?,
+        ],
     )?;
 
     let edit = Submenu::with_items(
@@ -163,8 +184,18 @@ fn appearance_id(value: Appearance) -> &'static str {
 pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     let id = event.id().as_ref();
     let state = app.state::<AppState>();
-    if id == OPEN {
-        crate::pick_archive(app);
+    // the UI knows the session and the selection: it starts the extraction
+    let action = match id {
+        OPEN => {
+            crate::pick_archive(app);
+            return;
+        }
+        EXTRACT_ALL => Some(MenuAction::ExtractAll),
+        EXTRACT_SELECTION => Some(MenuAction::ExtractSelection),
+        _ => None,
+    };
+    if let Some(action) = action {
+        let _ = app.emit("menu", action);
         return;
     }
     let changed = if id == ABOUT {

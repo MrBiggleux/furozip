@@ -1,7 +1,8 @@
 //! 1. Tauri: every app command needs an explicit `allow-<command>` permission.
 //! 2. Locales: the UI's `src/i18n/locales/*.json` also feed the native menus, so
-//!    adding a language is one JSON file. The `menu.*` and `language.name` keys
-//!    are embedded into `$OUT_DIR/locales.rs`.
+//!    adding a language is one JSON file. The `menu.*`, `native.*` (other
+//!    native UI, such as panel titles) and `language.name` keys are embedded
+//!    into `$OUT_DIR/locales.rs`.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -13,6 +14,11 @@ const COMMANDS: &[&str] = &[
     "archive_state",
     "open_view",
     "view_rows",
+    "extract",
+    "open_entry",
+    "resolve_conflict",
+    "cancel_job",
+    "reveal_job",
 ];
 
 fn main() {
@@ -53,7 +59,10 @@ fn embed_locales() {
             "    Locale {{ code: {code:?}, name: {name:?}, menu: &["
         )
         .unwrap();
-        for (key, value) in json.iter().filter(|(k, _)| k.starts_with("menu.")) {
+        for (key, value) in json
+            .iter()
+            .filter(|(k, _)| k.starts_with("menu.") || k.starts_with("native."))
+        {
             let value = value
                 .as_str()
                 .unwrap_or_else(|| panic!("{}: {key} is not a string", path.display()));

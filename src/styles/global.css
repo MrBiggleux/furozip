@@ -97,6 +97,17 @@ button:active {
   filter: brightness(0.92);
 }
 
+button.secondary {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+}
+
+button:disabled {
+  opacity: 0.4;
+  filter: none;
+}
+
 /* ---------- Empty window ---------- */
 
 .app {
@@ -381,8 +392,15 @@ button.tool {
   border-radius: 6px;
 }
 
-button.tool:hover {
+button.tool:hover:not(:disabled) {
   background: var(--row-hover);
+}
+
+button.tool-label {
+  display: flex;
+  gap: 5px;
+  width: auto;
+  padding: 0 8px;
 }
 
 .breadcrumb {
@@ -676,12 +694,180 @@ button.tool:hover {
   white-space: nowrap;
 }
 
+/* ---------- Jobs: progress card and conflicts ---------- */
+
+.job {
+  position: absolute;
+  z-index: 5;
+  right: 14px;
+  bottom: 36px;
+  width: min(380px, calc(100% - 28px));
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  animation: rise 0.25s var(--ease-out);
+}
+
+/* opening a small entry is instant: no card flashing by */
+.job-delayed {
+  animation: rise 0.25s var(--ease-out) 0.4s backwards;
+}
+
+.job-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.job-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.job button {
+  padding: 3px 12px;
+}
+
+.job progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: 10px 0 6px;
+  accent-color: var(--accent);
+}
+
+.job-detail {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.job-end {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.job-summary {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.job-summary p {
+  margin: 2px 0 0;
+  color: var(--muted);
+}
+
+.job-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.job-ok {
+  color: var(--accent);
+}
+
+.job-error {
+  color: var(--warning);
+}
+
+.conflict {
+  width: min(460px, calc(100vw - 48px));
+  padding: 22px 24px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.conflict[open] {
+  animation: pop 0.24s var(--ease-out);
+}
+
+.conflict::backdrop {
+  background: var(--backdrop);
+}
+
+.conflict h1 {
+  margin: 0 0 4px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.conflict p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.conflict-items {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.conflict-items > div {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.conflict-items dt {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.conflict-items dd {
+  margin: 2px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.conflict .conflict-note {
+  margin-bottom: 10px;
+  color: var(--warning);
+}
+
+.conflict-all {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.conflict-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.conflict-stop {
+  margin-right: auto;
+}
+
 /* « Réduire les animations »: keep the fades, drop the movement. */
 @media (prefers-reduced-motion: reduce) {
   .welcome-icon,
   .welcome h1,
   .welcome p,
   .about[open],
+  .conflict[open],
+  .job,
+  .job-delayed,
   .state,
   .drop-card {
     animation-name: fade;

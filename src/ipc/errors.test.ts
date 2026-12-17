@@ -10,6 +10,13 @@ describe("errorMessage", () => {
     expect(errorMessage(t, { kind: "wrongPasswordOrCorrupt" })).toBe("Mot de passe incorrect ou archive abîmée");
   });
 
+  it("formats sizes for the reader", () => {
+    const size = (bytes: number) => `${bytes / 1e9} Go`;
+    expect(errorMessage(t, { kind: "notEnoughSpace", needed: 3e9, available: 1e9 }, size)).toBe(
+      "Espace libre insuffisant\u00a0: 3 Go nécessaires, 1 Go disponibles.",
+    );
+  });
+
   it("has a message for every kind", () => {
     const errors: AppError[] = [
       { kind: "wrongPasswordOrCorrupt" },
@@ -17,6 +24,7 @@ describe("errorMessage", () => {
       { kind: "unsupported" },
       { kind: "notEnoughSpace", needed: 2, available: 1 },
       { kind: "unsafeEntries", entries: [] },
+      { kind: "passwordRequired" },
       { kind: "invalidPassword" },
       { kind: "cancelled" },
       { kind: "engine", code: 2, detail: "x" },
