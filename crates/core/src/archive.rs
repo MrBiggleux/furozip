@@ -20,7 +20,8 @@ use crate::tree::{NodeId, Tree};
 /// Single-stream codecs that commonly wrap a tar.
 const STREAM_FORMATS: [&str; 7] = ["gzip", "bzip2", "xz", "zstd", "lzma", "Z", "lzip"];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub enum Encryption {
     None,
@@ -63,7 +64,8 @@ pub enum Opened {
 }
 
 /// What the UI needs to know about an open archive.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiveSummary {
     pub name: String,

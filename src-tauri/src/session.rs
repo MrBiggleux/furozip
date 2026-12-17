@@ -1,0 +1,282 @@
+//! The open archive. One at a time: opening another one replaces it (and
+//! cancels its analysis if it is still running).
+//!
+//! The UI never sees a disk path. It gets a [`SessionId`] and the file name, then
+//! asks for *views* (one folder, sorted, maybe filtered) and pages of rows.
+//! Every answer carries the ids it was made for: an answer for a replaced
+//! archive or view is dropped instead of being shown in the wrong place.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use furozip_core::AppError;
+use furozip_core::archive::{Archive, ArchiveSummary, Opened};
+use furozip_core::engine::CancellationToken;
+use furozip_core::listing::EntryKind;
+use furozip_core::tree::{Crumb, NodeId, Row, Sort};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, Runtime};
+use ts_rs::TS;
+
+use crate::state::AppState;
+
+pub type SessionId = u64;
+pub type ViewId = u64;
+
+/// Sent as the `archive` event, and kept to answer `archive_state` (a window
+/// that loads after a double-click in the Finder missed the event).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ArchiveEvent {
+    Opening {
+        session: SessionId,
+        name: String,
+    },
+    Opened {
+        session: SessionId,
+        summary: ArchiveSummary,
+    },
+    /// The names are hidden behind a password.
+    Locked {
+        session: SessionId,
+        name: String,
+    },
+    Failed {
+        session: SessionId,
+        name: String,
+        error: AppError,
+    },
+}
+
+/// One folder of the archive as the list shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewInfo {
+    pub view: ViewId,
+    pub dir: NodeId,
+    pub count: u32,
+    /// From the archive (named after its file) down to `dir`.
+    pub breadcrumb: Vec<Crumb>,
+}
+
+struct View {
+    id: ViewId,
+    dir: NodeId,
+    ids: Vec<NodeId>,
+}
+
+struct Current {
+    id: SessionId,
+    cancel: CancellationToken,
+    archive: Option<Arc<Archive>>,
+    view: Option<View>,
+    last: ArchiveEvent,
+}
+
+#[derive(Default)]
+pub struct Sessions {
+    inner: Mutex<Inner>,
+}
+
+#[derive(Default)]
+struct Inner {
+    next: u64,
+    current: Option<Current>,
+}
+
+impl Sessions {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A new session replaces the current one.
+    fn begin(&self, name: String) -> (SessionId, CancellationToken, ArchiveEvent) {
+        let mut inner = self.lock();
+        if let Some(previous) = inner.current.take() {
+            previous.cancel.cancel();
+        }
+        inner.next += 1;
+        let id = inner.next;
+        let cancel = CancellationToken::new();
+        let event = ArchiveEvent::Opening { session: id, name };
+        inner.current = Some(Current {
+            id,
+            cancel: cancel.clone(),
+            archive: None,
+            view: None,
+            last: event.clone(),
+        });
+        (id, cancel, event)
+    }
+
+    /// Store the result if the session is still the current one.
+    fn finish(&self, id: SessionId, archive: Option<Archive>, event: ArchiveEvent) -> bool {
+        let mut inner = self.lock();
+        match inner.current.as_mut() {
+            Some(current) if current.id == id => {
+                current.archive = archive.map(Arc::new);
+                current.last = event;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn last_event(&self) -> Option<ArchiveEvent> {
+        self.lock().current.as_ref().map(|c| c.last.clone())
+    }
+
+    /// Sort and filter one folder; `None` if the session was replaced.
+    pub fn open_view(
+        &self,
+        session: SessionId,
+        dir: NodeId,
+        sort: Sort,
+        query: Option<&str>,
+    ) -> Option<ViewInfo> {
+        let mut inner = self.lock();
+        inner.next += 1;
+        let view_id = inner.next;
+        let current = inner.current.as_mut().filter(|c| c.id == session)?;
+        let archive = current.archive.clone()?;
+        let tree = &archive.tree;
+        // a stale or wrong id falls back to the root rather than failing
+        let dir = match tree.get(dir) {
+            Some(node) if node.kind == EntryKind::Dir => dir,
+            _ => NodeId::ROOT,
+        };
+        let ids = tree.list(dir, sort, query);
+        let breadcrumb = tree
+            .breadcrumb(dir)
+            .into_iter()
+            .map(|c| {
+                if c.id == NodeId::ROOT {
+                    Crumb {
+                        id: c.id,
+                        name: archive.name.clone(),
+                    }
+                } else {
+                    c
+                }
+            })
+            .collect();
+        let info = ViewInfo {
+            view: view_id,
+            dir,
+            count: ids.len() as u32,
+            breadcrumb,
+        };
+        current.view = Some(View {
+            id: view_id,
+            dir,
+            ids,
+        });
+        Some(info)
+    }
+
+    /// Rows `start..end` of the current view; `None` if the view was replaced.
+    pub fn rows(&self, session: SessionId, view: ViewId, start: u32, end: u32) -> Option<Vec<Row>> {
+        let inner = self.lock();
+        let current = inner.current.as_ref().filter(|c| c.id == session)?;
+        let archive = current.archive.as_ref()?;
+        let v = current.view.as_ref().filter(|v| v.id == view)?;
+        let end = (end as usize).min(v.ids.len());
+        let start = (start as usize).min(end);
+        Some(archive.tree.rows(v.dir, &v.ids[start..end]))
+    }
+}
+
+/// Open `path` and tell the UI how it goes: `opening`, then `opened`, `locked`
+/// or `failed`. Returns at once; the analysis runs in the background.
+pub fn open<R: Runtime>(app: &AppHandle<R>, path: PathBuf) {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let state = app.state::<AppState>();
+    let (id, cancel, opening) = state.sessions.begin(name.clone());
+    let _ = app.emit("archive", &opening);
+
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        #[cfg(debug_assertions)]
+        let started = std::time::Instant::now();
+        let result = match state.engine() {
+            Ok(engine) => Archive::open(&engine, &path, None, Some(&cancel)).await,
+            Err(e) => Err(AppError::io("private folder", e)),
+        };
+        let (archive, event) = match result {
+            Ok(Opened::Open(archive)) => {
+                let summary = archive.summary();
+                (
+                    Some(*archive),
+                    ArchiveEvent::Opened {
+                        session: id,
+                        summary,
+                    },
+                )
+            }
+            Ok(Opened::Locked) => (None, ArchiveEvent::Locked { session: id, name }),
+            // replaced by another archive: nothing to say
+            Err(AppError::Cancelled) => return,
+            Err(error) => (
+                None,
+                ArchiveEvent::Failed {
+                    session: id,
+                    name,
+                    error,
+                },
+            ),
+        };
+        #[cfg(debug_assertions)]
+        if let Some(a) = &archive {
+            eprintln!(
+                "[furozip] analysed {} nodes in {:?}",
+                a.tree.len(),
+                started.elapsed()
+            );
+        }
+        if state.sessions.finish(id, archive, event.clone()) {
+            let _ = app.emit("archive", &event);
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_session_cancels_and_replaces_the_previous_one() {
+        let sessions = Sessions::default();
+        let (first, cancel_first, _) = sessions.begin("a.zip".into());
+        let (second, _, _) = sessions.begin("b.zip".into());
+        assert!(cancel_first.is_cancelled());
+        assert_ne!(first, second);
+        // the first analysis ends late: ignored
+        let late = ArchiveEvent::Locked {
+            session: first,
+            name: "a.zip".into(),
+        };
+        assert!(!sessions.finish(first, None, late));
+        assert_eq!(
+            sessions.last_event(),
+            Some(ArchiveEvent::Opening {
+                session: second,
+                name: "b.zip".into()
+            })
+        );
+        assert!(
+            sessions
+                .open_view(first, NodeId::ROOT, Sort::default(), None)
+                .is_none()
+        );
+    }
+}

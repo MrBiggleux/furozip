@@ -3,7 +3,7 @@
 A desktop archive explorer for macOS, in the spirit of 7-Zip. The name comes
 from the *furoshiki*, the Japanese wrapping cloth.
 
-> Work in progress. Step 3 of the plan: the window, themes, languages and About.
+> Work in progress. Step 4 of the plan: opening and browsing archives.
 
 ## Principles
 
@@ -20,10 +20,12 @@ or later. Linux x86-64 works for the engine tests (and runs the app with WebKitG
 scripts/fetch-7zz.sh                 # pinned 7zz, verified against sidecar/7zz.toml
 npm install
 npm run tauri dev                    # the app, with live reload of the UI
+npm run tauri dev -- -- some.zip     # ... opening an archive at start
 npm test && npm run typecheck        # UI tests (Vitest) and strict TypeScript
 cargo test --workspace               # Rust tests; also regenerates src/ipc/bindings
 cargo test --release -p furozip-core --test core_perf -- --nocapture   # 100k-entry timings
 cargo run -p furozip-core --example browse -- some.zip --find report  # browse from the terminal
+cargo run --release -p furozip-core --example gen_fixtures -- ~/Desktop/fixtures  # 100k-entry test archives
 ```
 
 `crates/core` holds everything that does not need a window: the 7zz runner

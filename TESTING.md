@@ -63,6 +63,34 @@ Then: About fully usable with the keyboard (Esc, Tab, Shift-Tab, Enter/Space on 
 license), Reduce motion fine, private folder `drwx------` while running, emptied by
 Cmd-Q (marker file gone) and at the next launch after the process was killed.
 
+## Step 4: opening and browsing (macOS)
+
+Make the test archives once:
+`cargo run --release -p furozip-core --example gen_fixtures -- ~/Desktop/furozip-fixtures`
+(`100k-nested.zip`: 100 folders of 1 000 files; `100k-flat.7z`: 100 000 files in one folder).
+
+- [ ] Fichier › Ouvrir… (⌘O) and the welcome button show the open panel; Cancel does
+      nothing.
+- [ ] `100k-flat.7z`: from the click on Open to the first rows, under 2 s. Scrolling
+      is smooth; dragging the scroll bar to the middle shows rows within a blink.
+- [ ] Sorting: click Name, Size, Packed, Modified; again to reverse. Folders stay first.
+- [ ] `100k-nested.zip`: enter a folder (double-click, Enter, ⌘↓), go back up (⌘↑,
+      Backspace, the breadcrumb). The status bar counts items and selection.
+- [ ] Keyboard only: ↑ ↓, Shift-↑ ↓, Home, End, Page Up/Down, ⌘A, Escape, ⌘F then
+      typing, Escape in the search field, Tab between toolbar and list.
+- [ ] Search "0999 ete" at the root: 100 results with the Dossier column, accents and
+      case ignored; inside a folder, only that folder is searched.
+- [ ] Drag an archive over the window: the « Déposez pour ouvrir » frame; dropping opens
+      it. Dropping a non-archive shows « Impossible d’ouvrir … » with a reason.
+- [ ] Open another archive while one is shown: it replaces it.
+- [ ] Your own archives: ZIP from the Finder, old Windows ZIP with accents, 7z, RAR,
+      TAR.GZ, ISO, DMG. Names, sizes and dates match what the Finder or 7-Zip show.
+- [ ] A 7z with hidden names shows « … est protégée »; a ZIP with a password but
+      visible names opens, with a lock on encrypted files.
+- [ ] Double-click in the Finder (needs a bundle: `npx tauri build --debug --bundles app`,
+      then the app in `target/debug/bundle/macos`): Open With lists Furozip for .zip,
+      .7z, .rar, .tar.gz…; for .dmg and .iso it is offered but never the default.
+
 ## Acceptance criteria (V1)
 
 | Criterion | Where it is verified |
@@ -70,7 +98,7 @@ Cmd-Q (marker file gone) and at the next launch after the process was killed.
 | Password absent from processes, logs and disk | engine: never in argv (`engine_password`); app: step 6 checks below |
 | No hostile archive writes outside the destination | engine: `engine_hostile`; app: step 5 |
 | No partial file after cancellation | engine shows 7zz leaves them (`cancel_with_*`); app: step 5 |
-| 100k files displayed in under 2 s | core share < 500 ms (`core_perf`, release); app: step 4 |
+| 100k files displayed in under 2 s | core share < 500 ms (`core_perf`, release); app: step 4 checks above |
 | No name visible before the password when hidden | core: `hidden_names_lock_then_unlock_with_retry`; app: step 6 |
 | Retry possible without reopening | core: same test (open again with another password); app: step 6 |
 | Accented names intact after create + extract | engine: `accented_names_round_trip_byte_for_byte`; app: step 7 |

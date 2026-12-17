@@ -11,6 +11,7 @@ use crate::prefs::{Appearance, Choices};
 use crate::state::AppState;
 
 const ABOUT: &str = "about";
+const OPEN: &str = "open";
 const APPEARANCE: &str = "appearance.";
 const LANGUAGE: &str = "language.";
 const SYSTEM_LANGUAGE: &str = "language.system";
@@ -162,6 +163,10 @@ fn appearance_id(value: Appearance) -> &'static str {
 pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     let id = event.id().as_ref();
     let state = app.state::<AppState>();
+    if id == OPEN {
+        crate::pick_archive(app);
+        return;
+    }
     let changed = if id == ABOUT {
         let _ = app.emit("menu", MenuAction::About);
         false

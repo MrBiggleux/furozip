@@ -6,6 +6,7 @@ use furozip_core::temp::PrivateTemp;
 
 use crate::locales;
 use crate::prefs::{Choices, Preferences, resolve_language};
+use crate::session::Sessions;
 
 pub struct AppState {
     pub temp: PrivateTemp,
@@ -14,6 +15,7 @@ pub struct AppState {
     pub choices_file: PathBuf,
     pub choices: Mutex<Choices>,
     pub system_languages: Vec<String>,
+    pub sessions: Sessions,
 }
 
 impl AppState {

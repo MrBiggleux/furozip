@@ -45,18 +45,77 @@
         "form-action": "'none'",
         "frame-ancestors": "'none'"
       },
-      "capabilities": ["main"]
+      "capabilities": [
+        "main"
+      ]
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.png"],
-    "externalBin": ["binaries/7zz"],
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.png"
+    ],
+    "externalBin": [
+      "binaries/7zz"
+    ],
     "category": "Utility",
     "copyright": "© 2026 Furozip contributors. 7-Zip © Igor Pavlov.",
     "macOS": {
       "minimumSystemVersion": "14.0"
-    }
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "zip",
+          "7z",
+          "rar",
+          "tar",
+          "gz",
+          "tgz",
+          "bz2",
+          "tbz",
+          "tbz2",
+          "xz",
+          "txz",
+          "zst",
+          "tzst",
+          "lzma",
+          "z",
+          "cab",
+          "arj",
+          "lzh",
+          "lha",
+          "cpio",
+          "xar",
+          "wim",
+          "apk",
+          "jar"
+        ],
+        "name": "Archive",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "iso",
+          "dmg",
+          "img",
+          "vhd",
+          "vhdx",
+          "vmdk"
+        ],
+        "name": "Disk image",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ]
   }
 }

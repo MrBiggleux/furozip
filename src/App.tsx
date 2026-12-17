@@ -1,9 +1,15 @@
 import { useEffect, useState } from "react";
 import { AboutDialog } from "./components/AboutDialog";
+import { DropOverlay } from "./components/DropOverlay";
+import { StatePanel } from "./components/StatePanel";
 import { Welcome } from "./components/Welcome";
+import { Browser } from "./features/browser/Browser";
 import { useTheme } from "./hooks/useTheme";
-import { I18nProvider } from "./i18n";
+import { I18nProvider, useT } from "./i18n";
 import { commands, inTauri, type Preferences, useRustEvent } from "./ipc";
+import { errorMessage } from "./ipc/errors";
+import type { ArchiveState } from "./state/archiveMachine";
+import { useArchive } from "./state/useArchive";
 
 /** Outside Tauri (plain `npm run dev` in a browser): follow the browser. */
 const browserPreferences: Preferences = {
@@ -45,11 +51,44 @@ function Shell({ preferences }: { preferences: Preferences }) {
   useRustEvent("menu", (action) => {
     if (action === "about") setAboutOpen(true);
   });
+  const archive = useArchive();
+  const [dragging, setDragging] = useState(false);
+  useRustEvent("drag-hover", setDragging);
 
   return (
     <main className="app">
-      <Welcome />
+      <ArchiveView state={archive} />
+      <DropOverlay visible={dragging} />
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
     </main>
   );
+}
+
+/** One screen per state; the `never` line proves every state has one. */
+function ArchiveView({ state }: { state: ArchiveState }) {
+  const t = useT();
+  switch (state.status) {
+    case "idle":
+      return <Welcome />;
+    case "analyzing":
+      return <StatePanel kind="busy" title={t("analyzing.title", { name: state.name })} />;
+    case "locked":
+      return (
+        <StatePanel kind="locked" title={t("locked.title", { name: state.name })}>
+          <p>{t("locked.body")}</p>
+        </StatePanel>
+      );
+    case "failed":
+      return (
+        <StatePanel kind="failed" title={t("failed.title", { name: state.name })}>
+          <p>{errorMessage(t, state.error)}</p>
+        </StatePanel>
+      );
+    case "open":
+      return <Browser key={state.session} session={state.session} summary={state.summary} />;
+    default: {
+      const unhandled: never = state;
+      return unhandled;
+    }
+  }
 }

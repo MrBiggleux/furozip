@@ -6,8 +6,11 @@ use tauri::State;
 use ts_rs::TS;
 
 use furozip_core::AppError;
+use furozip_core::tree::{NodeId, Row, Sort};
+use tauri::{AppHandle, Runtime};
 
 use crate::prefs::Preferences;
+use crate::session::{ArchiveEvent, SessionId, ViewId, ViewInfo};
 use crate::state::AppState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -62,4 +65,43 @@ pub async fn about(state: State<'_, AppState>) -> Result<About, AppError> {
             },
         ],
     })
+}
+
+/// Show the open panel; the choice is opened like a drop or a double-click.
+#[tauri::command]
+pub fn pick_archive<R: Runtime>(app: AppHandle<R>) {
+    crate::pick_archive(&app);
+}
+
+/// The archive's state, for a window that loads after it was opened.
+#[tauri::command]
+pub fn archive_state(state: State<'_, AppState>) -> Option<ArchiveEvent> {
+    state.sessions.last_event()
+}
+
+/// One folder, sorted, optionally filtered by a recursive search.
+/// `None`: the session was replaced meanwhile.
+#[tauri::command]
+pub fn open_view(
+    state: State<'_, AppState>,
+    session: SessionId,
+    dir: NodeId,
+    sort: Sort,
+    query: Option<String>,
+) -> Option<ViewInfo> {
+    state
+        .sessions
+        .open_view(session, dir, sort, query.as_deref())
+}
+
+/// Rows `start..end` of a view. `None`: the view was replaced meanwhile.
+#[tauri::command]
+pub fn view_rows(
+    state: State<'_, AppState>,
+    session: SessionId,
+    view: ViewId,
+    start: u32,
+    end: u32,
+) -> Option<Vec<Row>> {
+    state.sessions.rows(session, view, start, end)
 }

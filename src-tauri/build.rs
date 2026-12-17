@@ -6,7 +6,14 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
-const COMMANDS: &[&str] = &["about", "preferences"];
+const COMMANDS: &[&str] = &[
+    "about",
+    "preferences",
+    "pick_archive",
+    "archive_state",
+    "open_view",
+    "view_rows",
+];
 
 fn main() {
     embed_locales();
