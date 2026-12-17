@@ -1,0 +1,191 @@
+//! The native menu bar, in the chosen language. Rebuilt whenever the
+//! appearance or language changes, so check marks and texts stay right.
+
+use serde::Serialize;
+use tauri::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
+use ts_rs::TS;
+
+use crate::locales::{self, Locale};
+use crate::prefs::{Appearance, Choices};
+use crate::state::AppState;
+
+const ABOUT: &str = "about";
+const APPEARANCE: &str = "appearance.";
+const LANGUAGE: &str = "language.";
+const SYSTEM_LANGUAGE: &str = "language.system";
+
+/// Menu commands the UI handles, sent as the `menu` event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub enum MenuAction {
+    About,
+}
+
+pub fn build<R: Runtime>(
+    app: &AppHandle<R>,
+    locale: &'static Locale,
+    choices: &Choices,
+) -> tauri::Result<Menu<R>> {
+    let t = |key| locale.text(key);
+    let sep = || PredefinedMenuItem::separator(app);
+
+    let app_menu = Submenu::with_items(
+        app,
+        "Furozip",
+        true,
+        &[
+            &MenuItem::with_id(app, ABOUT, t("menu.about"), true, None::<&str>)?,
+            &sep()?,
+            &PredefinedMenuItem::services(app, Some(t("menu.services")))?,
+            &sep()?,
+            &PredefinedMenuItem::hide(app, Some(t("menu.hide")))?,
+            &PredefinedMenuItem::hide_others(app, Some(t("menu.hideOthers")))?,
+            &PredefinedMenuItem::show_all(app, Some(t("menu.showAll")))?,
+            &sep()?,
+            &PredefinedMenuItem::quit(app, Some(t("menu.quit")))?,
+        ],
+    )?;
+
+    let file = Submenu::with_items(
+        app,
+        t("menu.file"),
+        true,
+        &[&PredefinedMenuItem::close_window(
+            app,
+            Some(t("menu.closeWindow")),
+        )?],
+    )?;
+
+    let edit = Submenu::with_items(
+        app,
+        t("menu.edit"),
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, Some(t("menu.undo")))?,
+            &PredefinedMenuItem::redo(app, Some(t("menu.redo")))?,
+            &sep()?,
+            &PredefinedMenuItem::cut(app, Some(t("menu.cut")))?,
+            &PredefinedMenuItem::copy(app, Some(t("menu.copy")))?,
+            &PredefinedMenuItem::paste(app, Some(t("menu.paste")))?,
+            &PredefinedMenuItem::select_all(app, Some(t("menu.selectAll")))?,
+        ],
+    )?;
+
+    let appearance_item = |value: Appearance, key| {
+        let id = format!("{APPEARANCE}{}", appearance_id(value));
+        CheckMenuItem::with_id(
+            app,
+            id,
+            t(key),
+            true,
+            choices.appearance == value,
+            None::<&str>,
+        )
+    };
+    let appearance = Submenu::with_items(
+        app,
+        t("menu.appearance"),
+        true,
+        &[
+            &appearance_item(Appearance::System, "menu.appearance.system")?,
+            &sep()?,
+            &appearance_item(Appearance::Light, "menu.appearance.light")?,
+            &appearance_item(Appearance::Dark, "menu.appearance.dark")?,
+        ],
+    )?;
+
+    let language = Submenu::with_items(
+        app,
+        t("menu.language"),
+        true,
+        &[
+            &CheckMenuItem::with_id(
+                app,
+                SYSTEM_LANGUAGE,
+                t("menu.language.system"),
+                true,
+                choices.language.is_none(),
+                None::<&str>,
+            )?,
+            &sep()?,
+        ],
+    )?;
+    for other in locales::LOCALES {
+        let checked = choices.language.as_deref() == Some(other.code);
+        let id = format!("{LANGUAGE}{}", other.code);
+        // each language under its own name, so anyone can find theirs
+        language.append(&CheckMenuItem::with_id(
+            app,
+            id,
+            other.name,
+            true,
+            checked,
+            None::<&str>,
+        )?)?;
+    }
+
+    let view = Submenu::with_items(
+        app,
+        t("menu.view"),
+        true,
+        &[
+            &appearance,
+            &language,
+            &sep()?,
+            &PredefinedMenuItem::fullscreen(app, Some(t("menu.fullscreen")))?,
+        ],
+    )?;
+
+    let window = Submenu::with_items(
+        app,
+        t("menu.window"),
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, Some(t("menu.minimize")))?,
+            &PredefinedMenuItem::maximize(app, Some(t("menu.zoom")))?,
+        ],
+    )?;
+
+    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window])
+}
+
+fn appearance_id(value: Appearance) -> &'static str {
+    match value {
+        Appearance::System => "system",
+        Appearance::Light => "light",
+        Appearance::Dark => "dark",
+    }
+}
+
+pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
+    let id = event.id().as_ref();
+    let state = app.state::<AppState>();
+    let changed = if id == ABOUT {
+        let _ = app.emit("menu", MenuAction::About);
+        false
+    } else if let Some(value) = id.strip_prefix(APPEARANCE) {
+        let appearance = match value {
+            "light" => Appearance::Light,
+            "dark" => Appearance::Dark,
+            _ => Appearance::System,
+        };
+        state.update(|c| c.appearance = appearance)
+    } else if id == SYSTEM_LANGUAGE {
+        state.update(|c| c.language = None)
+    } else if let Some(code) = id.strip_prefix(LANGUAGE) {
+        state.update(|c| c.language = Some(code.to_owned()))
+    } else {
+        false
+    };
+    // even when nothing changed: the click toggled a check mark, rebuild to restore it
+    if id != ABOUT {
+        if let Err(e) = crate::apply_preferences(app) {
+            eprintln!("menu: {e}");
+        }
+        if changed {
+            let _ = app.emit("preferences", state.preferences());
+        }
+    }
+}

@@ -1,0 +1,234 @@
+/* Furozip: washi paper and indigo cloth. Colours live in variables; the theme is
+   chosen by `<html data-theme>`, set from the user's choice or the system's. */
+
+:root {
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --radius: 12px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  color-scheme: light;
+  --bg: #fbf8f3;
+  --surface: #ffffff;
+  --text: #1f2430;
+  --muted: #676d7c;
+  --border: rgb(31 36 48 / 0.12);
+  --accent: #2f4b7c;
+  --accent-text: #ffffff;
+  --focus: #3d6fd1;
+  --backdrop: rgb(31 26 18 / 0.28);
+  --shadow: 0 24px 60px rgb(42 30 16 / 0.22), 0 2px 8px rgb(42 30 16 / 0.12);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #17191e;
+  --surface: #22252c;
+  --text: #eceef2;
+  --muted: #9da3b0;
+  --border: rgb(236 238 242 / 0.12);
+  --accent: #8fa8dc;
+  --accent-text: #11141a;
+  --focus: #8fb0ff;
+  --backdrop: rgb(0 0 0 / 0.5);
+  --shadow: 0 24px 60px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.4);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font: 13px/1.45 var(--font);
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  /* a desktop app: no rubber-band scrolling or text selection by accident */
+  overscroll-behavior: none;
+  user-select: none;
+  cursor: default;
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+button {
+  font: inherit;
+  padding: 5px 14px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+button:active {
+  filter: brightness(0.92);
+}
+
+/* ---------- Empty window ---------- */
+
+.app {
+  height: 100%;
+  display: grid;
+  place-items: center;
+}
+
+.welcome {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 24px;
+  text-align: center;
+}
+
+.welcome h1 {
+  margin: 12px 0 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.welcome p {
+  margin: 0;
+  max-width: 34ch;
+  color: var(--muted);
+}
+
+/* The furoshiki settles in: a short unfold from above. */
+.welcome-icon {
+  animation: settle 0.7s var(--ease-out) both;
+}
+
+.welcome h1,
+.welcome p {
+  animation: rise 0.6s var(--ease-out) 0.12s both;
+}
+
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) rotate(-6deg) scale(0.92);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* ---------- About ---------- */
+
+.about {
+  width: min(440px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  padding: 28px 28px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  text-align: center;
+  user-select: text;
+}
+
+.about[open] {
+  animation: pop 0.28s var(--ease-out);
+}
+
+.about::backdrop {
+  background: var(--backdrop);
+  backdrop-filter: blur(2px);
+}
+
+.about[open]::backdrop {
+  animation: fade 0.28s ease;
+}
+
+.about h1 {
+  margin: 8px 0 2px;
+  font-size: 18px;
+}
+
+.about h2 {
+  margin: 18px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.about p {
+  margin: 0;
+}
+
+.about-version,
+.about-engine {
+  color: var(--muted);
+}
+
+.about details {
+  text-align: start;
+  border-top: 1px solid var(--border);
+  padding: 6px 0;
+}
+
+.about summary {
+  padding: 2px 0;
+  border-radius: 4px;
+}
+
+.about pre {
+  max-height: 180px;
+  overflow: auto;
+  margin: 6px 0 0;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--bg);
+  font: 11px/1.5 var(--font-mono);
+  white-space: pre-wrap;
+}
+
+.about-actions {
+  margin-top: 18px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* « Réduire les animations »: keep the fades, drop the movement. */
+@media (prefers-reduced-motion: reduce) {
+  .welcome-icon,
+  .welcome h1,
+  .welcome p,
+  .about[open] {
+    animation-name: fade;
+  }
+}

@@ -16,7 +16,8 @@ use serde::Serialize;
 use crate::listing::EntryKind;
 use crate::tree::{NodeId, Tree};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub enum UnsafeReason {
     /// `/etc/…`
@@ -33,7 +34,8 @@ pub enum UnsafeReason {
     SpecialFile,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
+#[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub struct UnsafeEntry {
     /// Display path inside the archive (or the staging directory).

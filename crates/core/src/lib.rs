@@ -4,7 +4,11 @@
 //! - [`listing`] parses `l -slt`; [`tree`] keeps the archive as an arena and
 //!   serves sorted, filtered pages of one folder at a time;
 //! - [`safety`] refuses archives that would write outside their destination;
-//! - [`archive`] ties them together to open an archive.
+//! - [`archive`] ties them together to open an archive;
+//! - [`temp`] owns the private temporary folder.
+//!
+//! Types that cross into the UI derive `ts_rs::TS`: `cargo test` writes their
+//! TypeScript form to `src/ipc/bindings/` (see `.cargo/config.toml`).
 //!
 //! Engine behaviour these modules rely on is documented in `docs/engine.md`.
 
@@ -15,6 +19,7 @@ pub mod listing;
 pub mod names;
 pub mod safety;
 pub mod secret;
+pub mod temp;
 pub mod tree;
 
 pub use error::{AppError, Result};

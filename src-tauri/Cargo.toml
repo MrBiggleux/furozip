@@ -1,0 +1,29 @@
+[package]
+name = "furozip"
+description = "Furozip, a desktop archive explorer for macOS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+name = "furozip_lib"
+crate-type = ["lib"]
+
+[build-dependencies]
+serde_json = "1.0"
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+furozip-core = { path = "../crates/core" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sys-locale = "0.3"
+tauri = { version = "2.13", features = [] }
+tokio = { version = "1.54", features = ["rt", "macros", "fs"] }
+ts-rs = "12.0"
+
+[lints]
+workspace = true

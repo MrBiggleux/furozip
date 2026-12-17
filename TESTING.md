@@ -37,6 +37,24 @@ signed ad hoc (linker-signed, no team). Results in docs/engine.md.
 - [ ] A ZIP made with the macOS Finder ("Compress") and an old Windows ZIP with
       accents: names readable, no `__MACOSX` surprise in the counts.
 
+## Step 3: window, themes, languages, About (macOS)
+
+- [ ] `npm install && npm run tauri dev` opens one Furozip window: icon, "Aucune archive
+      ouverte" (or English on an English system), a short settle animation.
+- [ ] Présentation › Apparence: Claire / Sombre switch at once; "Utiliser le réglage du
+      système" follows System Settings › Appearance live.
+- [ ] Présentation › Langue: English / Français switch the window and the menu bar at
+      once; "Langue du système" goes back to the system language.
+- [ ] Quit and relaunch: appearance and language are kept.
+- [ ] Furozip › À propos: version, "7-Zip 26.06", both licenses unfold; Escape, the
+      Close button and Tab / Shift-Tab work without the mouse.
+- [ ] System Settings › Accessibility › Display › Reduce motion: the animations become
+      plain fades.
+- [ ] While the app runs, `ls -ld "$TMPDIR/io.github.mrbiggleux.furozip"` shows `drwx------`;
+      a file dropped there is gone after Cmd-Q, and after a relaunch following
+      `kill -9` of the app.
+- [ ] Web Inspector (right click › Inspect Element in dev): no CSP error in the console.
+
 ## Acceptance criteria (V1)
 
 | Criterion | Where it is verified |
@@ -48,4 +66,5 @@ signed ad hoc (linker-signed, no team). Results in docs/engine.md.
 | No name visible before the password when hidden | core: `hidden_names_lock_then_unlock_with_retry`; app: step 6 |
 | Retry possible without reopening | core: same test (open again with another password); app: step 6 |
 | Accented names intact after create + extract | engine: `accented_names_round_trip_byte_for_byte`; app: step 7 |
+| Temp folder empty after close and after a crash | core: `temp::tests`; app: step 3 checks above |
 | Everything else | added as the steps land |

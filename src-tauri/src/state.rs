@@ -1,0 +1,59 @@
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use furozip_core::engine::Engine;
+use furozip_core::temp::PrivateTemp;
+
+use crate::locales;
+use crate::prefs::{Choices, Preferences, resolve_language};
+
+pub struct AppState {
+    pub temp: PrivateTemp,
+    /// The bundled 7zz, next to the app's executable.
+    pub sidecar: PathBuf,
+    pub choices_file: PathBuf,
+    pub choices: Mutex<Choices>,
+    pub system_languages: Vec<String>,
+}
+
+impl AppState {
+    pub fn choices(&self) -> Choices {
+        self.choices
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Apply `change` and save; true when something changed.
+    pub fn update(&self, change: impl FnOnce(&mut Choices)) -> bool {
+        let mut choices = self.choices.lock().unwrap_or_else(|e| e.into_inner());
+        let before = choices.clone();
+        change(&mut choices);
+        if *choices == before {
+            return false;
+        }
+        if let Err(e) = choices.save(&self.choices_file) {
+            eprintln!("preferences not saved: {e}");
+        }
+        true
+    }
+
+    pub fn language(&self) -> &'static str {
+        resolve_language(
+            self.choices().language.as_deref(),
+            &self.system_languages,
+            &locales::codes(),
+        )
+    }
+
+    pub fn preferences(&self) -> Preferences {
+        Preferences {
+            appearance: self.choices().appearance,
+            language: self.language().to_owned(),
+        }
+    }
+
+    pub fn engine(&self) -> std::io::Result<Engine> {
+        Ok(Engine::new(&self.sidecar, self.temp.dir("scratch")?))
+    }
+}
