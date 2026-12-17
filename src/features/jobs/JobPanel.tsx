@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { Furoshiki } from "../../components/Furoshiki";
 import { CheckIcon, WarningIcon } from "../../components/Icons";
 import { useT } from "../../i18n";
 import { useFormat } from "../../i18n/format";
@@ -46,6 +47,7 @@ export function JobPanel({ jobs }: { jobs: Jobs }) {
         // opening a small file is instant: the card only shows if it takes a while
         <section className={`job${state.kind === "open" ? " job-delayed" : ""}`} aria-label={title}>
           <div className="job-head">
+            {state.kind === "create" && <Furoshiki mode="wrapped" size={14} breathe className="job-fz" />}
             <strong className="job-title">{title}</strong>
             <button type="button" className="secondary" onClick={jobs.cancel}>
               {t("job.cancel")}
@@ -80,7 +82,7 @@ export function JobPanel({ jobs }: { jobs: Jobs }) {
     case "created":
       return (
         <section className="job job-end job-created" role="status">
-          <CheckIcon className="job-icon job-ok" />
+          <Furoshiki mode="wrap" size={14} className="job-fz" />
           <p className="job-summary">
             <strong>{t("job.created", { name: state.name })}</strong>
             <span className="job-size">{format.size(state.size)}</span>

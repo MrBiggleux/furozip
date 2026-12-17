@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useT } from "../i18n";
 import { commands } from "../ipc";
+import { Furoshiki } from "./Furoshiki";
 import { LockIcon, WarningIcon } from "./Icons";
 
 /** Reading, protected or failed: one message in the middle of the window. */
@@ -17,7 +18,13 @@ export function StatePanel({
   return (
     <section className={`state state-${kind}`} role={kind === "failed" ? "alert" : "status"} aria-live="polite">
       <div className="state-icon" aria-hidden="true">
-        {kind === "busy" ? <span className="spinner" /> : kind === "locked" ? <LockIcon /> : <WarningIcon />}
+        {kind === "busy" ? (
+          <Furoshiki mode="wrapped" size={56} breathe />
+        ) : kind === "locked" ? (
+          <LockIcon />
+        ) : (
+          <WarningIcon />
+        )}
       </div>
       <h1>{title}</h1>
       {children}

@@ -1845,3 +1845,253 @@ button.link {
 .grid:focus .grid-row.selected .ftype {
   color: inherit;
 }
+
+/* ---------- Furoshiki ---------- */
+
+/* `--fz` is the side of the contents; the cloth, a diamond, is twice as wide.
+   Each flap keeps its flat and folded transforms in variables, written with
+   the same functions so the angle itself is animated. */
+.fz {
+  position: relative;
+  flex: none;
+  width: calc(var(--fz) * 2);
+  height: calc(var(--fz) * 2);
+  filter: drop-shadow(0 calc(var(--fz) * 0.05) calc(var(--fz) * 0.08) rgb(42 30 16 / 0.22));
+}
+
+.fz-contents {
+  position: absolute;
+  left: calc(var(--fz) / 2);
+  top: calc(var(--fz) / 2);
+  width: var(--fz);
+  height: var(--fz);
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: calc(var(--fz) * 0.09);
+  border-radius: calc(var(--fz) * 0.06);
+  background: #fbf6ee;
+  box-shadow: 0 1px 3px rgb(42 30 16 / 0.25);
+}
+
+.fz-item {
+  display: block;
+  width: calc(var(--fz) * 0.56);
+  height: calc(var(--fz) * 0.11);
+  border-radius: 999px;
+}
+
+.fz-item-1 {
+  background: var(--type-image);
+}
+
+.fz-item-2 {
+  width: calc(var(--fz) * 0.42);
+  background: var(--type-document);
+}
+
+.fz-item-3 {
+  background: var(--type-archive);
+}
+
+.fz-flap {
+  position: absolute;
+  background: linear-gradient(135deg, #3d5e9a, #22385f);
+  transform: perspective(calc(var(--fz) * 8)) var(--flat);
+  filter: brightness(1.3);
+}
+
+.fz-top {
+  --flat: rotateX(0deg);
+  --fold: rotateX(-180deg);
+  left: calc(var(--fz) / 2);
+  top: 0;
+  width: var(--fz);
+  height: calc(var(--fz) / 2);
+  clip-path: polygon(0 100%, 100% 100%, 50% 0);
+  transform-origin: 50% 100%;
+}
+
+.fz-bottom {
+  --flat: rotateX(0deg);
+  --fold: rotateX(180deg);
+  left: calc(var(--fz) / 2);
+  top: calc(var(--fz) * 1.5);
+  width: var(--fz);
+  height: calc(var(--fz) / 2);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  transform-origin: 50% 0;
+}
+
+.fz-left {
+  --flat: rotateY(0deg);
+  --fold: rotateY(-180deg);
+  left: 0;
+  top: calc(var(--fz) / 2);
+  width: calc(var(--fz) / 2);
+  height: var(--fz);
+  clip-path: polygon(100% 0, 100% 100%, 0 50%);
+  transform-origin: 100% 50%;
+}
+
+.fz-right {
+  --flat: rotateY(0deg);
+  --fold: rotateY(180deg);
+  left: calc(var(--fz) * 1.5);
+  top: calc(var(--fz) / 2);
+  width: calc(var(--fz) / 2);
+  height: var(--fz);
+  clip-path: polygon(0 0, 0 100%, 100% 50%);
+  transform-origin: 0 50%;
+}
+
+/* the knot ties the four corners in the middle */
+.fz-knot {
+  position: absolute;
+  left: calc(var(--fz) * 0.55);
+  top: calc(var(--fz) * 0.393);
+  width: calc(var(--fz) * 0.9);
+  height: calc(var(--fz) * 0.759);
+  overflow: visible;
+  transform-origin: 50% 80%;
+  filter: drop-shadow(0 calc(var(--fz) * 0.03) calc(var(--fz) * 0.05) rgb(20 35 63 / 0.35));
+}
+
+/* tied: every mode ends (or starts) folded; animations fill the rest */
+.fz-wrapped .fz-flap,
+.fz-wrap .fz-flap,
+.fz-unwrap .fz-flap {
+  transform: perspective(calc(var(--fz) * 8)) var(--fold);
+  filter: none;
+}
+
+@keyframes fz-fold {
+  from {
+    transform: perspective(calc(var(--fz) * 8)) var(--flat);
+    filter: brightness(1.3);
+  }
+  to {
+    transform: perspective(calc(var(--fz) * 8)) var(--fold);
+    filter: none;
+  }
+}
+
+@keyframes fz-tie {
+  from {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+/* wrapping: the sides first, then top and bottom over them, then the knot */
+.fz-wrap .fz-flap {
+  animation: fz-fold 0.3s var(--ease-out) both;
+}
+
+.fz-wrap .fz-right {
+  animation-delay: 0.06s;
+}
+
+.fz-wrap .fz-top {
+  animation-delay: 0.16s;
+}
+
+.fz-wrap .fz-bottom {
+  animation-delay: 0.22s;
+}
+
+.fz-wrap .fz-knot {
+  animation: fz-tie 0.24s var(--ease-out) 0.42s both;
+}
+
+/* unwrapping: the same film, backwards */
+.fz-unwrap .fz-knot {
+  animation: fz-tie 0.18s ease-in both reverse;
+}
+
+.fz-unwrap .fz-flap {
+  animation: fz-fold 0.3s ease-in-out both reverse;
+}
+
+.fz-unwrap .fz-bottom {
+  animation-delay: 0.1s;
+}
+
+.fz-unwrap .fz-top {
+  animation-delay: 0.16s;
+}
+
+.fz-unwrap .fz-right {
+  animation-delay: 0.26s;
+}
+
+.fz-unwrap .fz-left {
+  animation-delay: 0.3s;
+}
+
+.fz-breathe {
+  animation: fz-breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes fz-breathe {
+  50% {
+    transform: translateY(-2px) scale(1.03);
+  }
+}
+
+/* over the window while an archive opens; clicks go through */
+.unwrapping {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  pointer-events: none;
+  animation: fz-vanish 0.22s ease 0.58s forwards;
+}
+
+.unwrapping .fz {
+  animation: fz-spread 0.22s ease 0.58s forwards;
+}
+
+@keyframes fz-vanish {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes fz-spread {
+  to {
+    transform: scale(1.25);
+  }
+}
+
+.state-busy .state-icon {
+  width: auto;
+  height: auto;
+  margin-bottom: 4px;
+}
+
+.job-fz {
+  /* the cloth spreads past the bundle while folding: let it overflow the line */
+  margin: calc(var(--fz) / -2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* the bundle stays tied; opening is a plain fade */
+  .fz-flap,
+  .fz-knot,
+  .fz-breathe,
+  .unwrapping .fz {
+    animation: none !important;
+  }
+
+  .unwrapping {
+    animation: fz-vanish 0.2s ease forwards;
+  }
+}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AboutDialog } from "./components/AboutDialog";
 import { DropOverlay } from "./components/DropOverlay";
+import { Unwrapping } from "./components/Furoshiki";
 import { StatePanel } from "./components/StatePanel";
 import { Welcome } from "./components/Welcome";
 import { Browser } from "./features/browser/Browser";
@@ -69,6 +70,15 @@ function Shell({ preferences }: { preferences: Preferences }) {
     if (action === "about") setAboutOpen(true);
   });
   const archive = useArchive();
+  // Each newly opened archive unfolds once. Adjusted during render, as React
+  // recommends for state that follows a prop: no effect, no extra frame.
+  const opened = archive.state.status === "open" ? archive.state.session : null;
+  const [shown, setShown] = useState<number | null>(null);
+  const [unwrapping, setUnwrapping] = useState(false);
+  if (opened !== shown) {
+    setShown(opened);
+    setUnwrapping(opened !== null);
+  }
   // jobs outlive the archive view: an extraction goes on if another archive is opened
   const jobs = useJobs();
   const [hover, setHover] = useState(noDrag);
@@ -80,6 +90,7 @@ function Shell({ preferences }: { preferences: Preferences }) {
   return (
     <main className="app">
       <ArchiveView archive={archive} jobs={jobs} layout={preferences.layout} />
+      {unwrapping && <Unwrapping onDone={() => setUnwrapping(false)} />}
       <JobPanel jobs={jobs} />
       {jobs.state.status === "conflict" && (
         <ConflictDialog conflict={jobs.state.conflict} onAnswer={jobs.answer} onStop={jobs.cancel} />
