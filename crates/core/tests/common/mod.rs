@@ -264,6 +264,32 @@ pub fn tree(dir: &Path) -> Vec<String> {
     out
 }
 
+/// Like [`tree`], but with the exact bytes of each relative path.
+pub fn tree_raw(dir: &Path) -> Vec<Vec<u8>> {
+    use std::os::unix::ffi::OsStrExt;
+    fn walk(base: &Path, dir: &Path, out: &mut Vec<Vec<u8>>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_dir() {
+                walk(base, &entry.path(), out);
+            } else {
+                let path = entry.path();
+                out.push(
+                    path.strip_prefix(base)
+                        .unwrap()
+                        .as_os_str()
+                        .as_bytes()
+                        .to_vec(),
+                );
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out.sort();
+    out
+}
+
 /// Pseudo-random, incompressible bytes without pulling in a RNG crate.
 pub fn noise(len: usize, mut seed: u64) -> Vec<u8> {
     let mut out = Vec::with_capacity(len + 8);

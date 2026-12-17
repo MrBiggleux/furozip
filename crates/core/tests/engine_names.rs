@@ -65,7 +65,7 @@ fn accented_names_round_trip_byte_for_byte() {
 }
 
 /// Raw `Path` bytes of the single entry of a hand-made ZIP, and the extracted file name.
-fn legacy(entry: ZipEntry, env: Env) -> (Vec<u8>, i32, Vec<String>) {
+fn legacy(entry: ZipEntry, env: Env) -> (Vec<u8>, i32, Vec<Vec<u8>>) {
     let sb = Sandbox::new();
     std::fs::write(sb.input().join("x.zip"), common::zip::write(&[entry])).unwrap();
     let listing = run_env(&sb.root, env, ["l", "-slt", "in/x.zip"], Input::Closed).assert_code(0);
@@ -82,7 +82,7 @@ fn legacy(entry: ZipEntry, env: Env) -> (Vec<u8>, i32, Vec<String>) {
     (
         listing.slt_paths_raw().remove(0),
         extracted.code,
-        tree(&sb.dest()),
+        common::tree_raw(&sb.dest()),
     )
 }
 
@@ -93,7 +93,7 @@ fn zip_with_utf8_flag_is_exact() {
         let (raw, code, files) = legacy(ZipEntry::file(name.clone(), "x").utf8(), env);
         assert_eq!(raw, name.as_bytes());
         assert_eq!(code, 0);
-        assert_eq!(files, std::slice::from_ref(&name));
+        assert_eq!(files, [name.as_bytes().to_vec()]);
     }
 }
 
@@ -104,12 +104,47 @@ fn zip_with_utf8_bytes_but_no_flag_is_exact() {
     let (raw, code, files) = legacy(ZipEntry::file(name.clone(), "x"), Env::Furozip);
     assert_eq!(raw, name.as_bytes());
     assert_eq!(code, 0);
-    assert_eq!(files, [name]);
+    assert_eq!(files, [name.into_bytes()]);
 }
 
 /// CP437 / CP850 (MS-DOS, old Windows ZIP tools). "été café" is the same in both.
 fn cp850_name() -> Vec<u8> {
     b"\x82t\x82 caf\x82.txt".to_vec()
+}
+
+/// What 7zz lists for a name that is not valid UTF-8:
+/// - Linux: the raw bytes;
+/// - macOS: valid UTF-8 where each invalid byte `b` becomes U+EF00 + `b` (private use area).
+fn expected_listing(raw: &[u8]) -> Vec<u8> {
+    if cfg!(target_os = "macos") {
+        raw.iter()
+            .map(|&b| {
+                if b < 0x80 {
+                    char::from(b)
+                } else {
+                    char::from_u32(0xEF00 + u32::from(b)).unwrap()
+                }
+            })
+            .collect::<String>()
+            .into_bytes()
+    } else {
+        raw.to_vec()
+    }
+}
+
+/// Inverse of the macOS escape, as Furozip's parser will apply it: gives back the
+/// original bytes, ready to be decoded with a legacy code page for display.
+fn original_bytes(listed: &[u8]) -> Vec<u8> {
+    match std::str::from_utf8(listed) {
+        Ok(text) => text
+            .chars()
+            .flat_map(|c| match u32::from(c) {
+                cp @ 0xEF80..=0xEFFF => vec![(cp - 0xEF00) as u8],
+                _ => c.to_string().into_bytes(),
+            })
+            .collect(),
+        Err(_) => listed.to_vec(),
+    }
 }
 
 #[test]
@@ -120,17 +155,49 @@ fn zip_with_legacy_code_page_names() {
         raw,
         String::from_utf8_lossy(&raw)
     );
-    if cfg!(target_os = "linux") {
-        // No conversion on Unix: the raw OEM bytes come out as-is, not valid UTF-8.
-        assert_eq!(raw, cp850_name());
-        assert!(std::str::from_utf8(&raw).is_err());
-    }
-    // Whatever the platform, the listing must at least be decodable by Furozip
-    // and extraction must not write a mangled name silently: recorded in docs/engine.md.
+    // No code-page conversion anywhere, but no loss either: the original bytes are recoverable.
+    assert_eq!(raw, expected_listing(&cp850_name()));
+    assert_eq!(original_bytes(&raw), cp850_name());
+    // Extraction succeeds silently under the listed (unreadable) name:
+    // Furozip renames such entries in its staging directory.
+    assert_eq!(code, 0);
+    assert_eq!(files, [raw]);
 }
 
 #[test]
-fn zip_code_page_switch_does_not_convert_on_unix() {
+fn zip_legacy_entry_can_be_selected_by_its_listed_name() {
+    use std::os::unix::ffi::OsStringExt;
+    let sb = Sandbox::new();
+    let zip = common::zip::write(&[
+        ZipEntry::file(b"dir\x82/\x9cfile.txt".to_vec(), "x"),
+        ZipEntry::file(cp850_name(), "decoy"),
+        ZipEntry::file("plain.txt", "decoy"),
+    ]);
+    std::fs::write(sb.input().join("x.zip"), zip).unwrap();
+    let listing = run(&sb.root, ["l", "-slt", "in/x.zip"], Input::Closed).assert_code(0);
+    // The archive has no entry for the directory itself: take it from the file's path.
+    let file = listing
+        .slt_paths_raw()
+        .into_iter()
+        .find(|p| p.ends_with(b"file.txt"))
+        .expect("file entry");
+    let dir = file.split(|b| *b == b'/').next().unwrap().to_vec();
+    let dest = format!("-o{}", sb.dest().display());
+    let selected = std::ffi::OsString::from_vec(dir.clone());
+    let args: Vec<std::ffi::OsString> = vec![
+        "x".into(),
+        "-bsp0".into(),
+        "-spd".into(),
+        dest.into(),
+        "in/x.zip".into(),
+        selected,
+    ];
+    run(&sb.root, args, Input::Closed).assert_code(0);
+    assert_eq!(common::tree_raw(&sb.dest()), [file]);
+}
+
+#[test]
+fn zip_code_page_switch_changes_nothing() {
     let sb = Sandbox::new();
     std::fs::write(
         sb.input().join("x.zip"),
@@ -142,9 +209,7 @@ fn zip_code_page_switch_does_not_convert_on_unix() {
             run(&sb.root, ["l", "-slt", switch, "in/x.zip"], Input::Closed).assert_code(0);
         let raw = listing.slt_paths_raw().remove(0);
         println!("{switch}: {:?}", String::from_utf8_lossy(&raw));
-        if cfg!(target_os = "linux") {
-            assert_eq!(raw, cp850_name(), "{switch}");
-        }
+        assert_eq!(raw, expected_listing(&cp850_name()), "{switch}");
     }
 }
 

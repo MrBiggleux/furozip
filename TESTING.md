@@ -19,6 +19,9 @@ development step; every acceptance criterion ends up either here or in a test.
       the `banner without locale` line, and the `SIGTERM:` line.
 - [ ] `codesign -dv src-tauri/binaries/7zz-aarch64-apple-darwin` shows who signed the vendor binary.
 
+Last run: 2026-12-17, Apple Silicon, macOS, Rust 1.100: all tests pass; vendor binary
+signed ad hoc (linker-signed, no team). Results in docs/engine.md.
+
 ## Acceptance criteria (V1)
 
 | Criterion | Where it is verified |
