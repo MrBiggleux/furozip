@@ -330,7 +330,7 @@ async fn run_7zz(
                 piped_from: piped.then_some(archive.path.as_path()),
                 progress: Some(&mut on_progress),
                 cancel: Some(cancel),
-                stdout_limit: None,
+                ..RunOptions::default()
             },
         )
         .await?;

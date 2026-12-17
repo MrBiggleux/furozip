@@ -193,6 +193,29 @@ conditions of step 5 below.
   never saw the pipe close and waited forever. The `Command` is now dropped right after
   `spawn`, so the only open end is the child's.
 
+## Decisions for step 7 (creation)
+
+- **Switches.** Every creation runs `a -bso0 -bse2 -snl -ssp -spd -scsUTF-8`: links are
+  stored as links (`-snl`), the sources' access times are left alone (`-ssp`), names are
+  literal (`-spd`, so `a*b?.txt` is a file, not a pattern) and the list file is UTF-8.
+  Sources are given as absolute paths in a list file; 7zz stores each under its last
+  component. ZIP adds `-mcu=on` (UTF-8 names flagged, read right by Windows and macOS).
+- **Exclusions.** `-xr!.DS_Store -xr!__MACOSX` by default, at any depth.
+- **Encryption.** ZIP: `-p -mem=AES256` (never ZipCrypto); 7z: `-p` and `-mhe=on` when names
+  are hidden. The password goes through stdin like everywhere else. TAR refuses one.
+- **Tarballs.** A pipeline of two 7zz: `a -ttar -so -an @list` writes the tar to stdout,
+  `a -t{gzip,bzip2,xz} -si<name>.tar <out>` compresses it. The progress shown is the
+  producer's, from `-bsp2` on its stderr. Multithreaded xz reads about 64 MB at once, so
+  for `.tar.xz` the bar moves in coarse steps while compression goes on.
+- **Never over a file.** The archive is written in a staging folder next to the
+  destination (same volume, journaled for crash clean-up), then given its name with
+  `link(2)`, which fails rather than replace: « Photos 2.zip », « Photos 3.zip »… The
+  staging folder itself is excluded, so an archive saved inside its own source does not
+  contain itself.
+- **Warnings are failures.** A source that vanished or cannot be read makes 7zz exit 1
+  with an incomplete archive. Furozip names those files (`<path> : errno=N : …` lines,
+  shown by name only) and keeps nothing.
+
 ## Open points and alternatives
 
 | Point | Status | Plan |

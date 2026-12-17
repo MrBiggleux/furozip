@@ -5,8 +5,8 @@
 //! - writes the password, if any, as one stdin line, then **always closes stdin**,
 //!   so an unexpected prompt fails at once instead of hanging (docs/engine.md);
 //! - reads stdout and stderr concurrently, parsing `-bsp1` progress on the fly;
-//! - can be cancelled: the process (and the decompressor of a piped tarball)
-//!   is killed and reaped before returning. 7zz leaves partial files behind,
+//! - can be cancelled: the process (and the other end of a pipeline) is
+//!   killed and reaped before returning. 7zz leaves partial files behind,
 //!   which is why extraction always targets a staging directory.
 
 mod diagnose;
@@ -43,6 +43,10 @@ pub struct RunOptions<'a> {
     /// Keep at most this many bytes of stdout, then close the pipe: 7zz stops
     /// on the broken pipe. For previews, whatever size the archive claims.
     pub stdout_limit: Option<usize>,
+    /// Feed this run's stdin with another 7zz run (these arguments) that
+    /// writes an archive to its stdout: how tarballs are compressed. Its
+    /// `-bsp2` progress, on stderr, is the one reported. No password then.
+    pub produced_by: Option<&'a [OsString]>,
 }
 
 #[derive(Debug)]
@@ -57,6 +61,9 @@ pub struct Output {
     /// `stdout_limit` was reached: `stdout` is cut there, and `status` is `Ok`
     /// (7zz's own complaint about the closed pipe means nothing).
     pub truncated: bool,
+    /// The other run of a pipeline, its progress removed: where a producer
+    /// names the files it could not read.
+    pub upstream_stderr: String,
 }
 
 /// A list file for `@file` / `-x@file`, deleted when dropped.
@@ -150,19 +157,32 @@ impl Engine {
         cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
 
         let mut outer: Option<Child> = None;
-        if let Some(source) = opts.piped_from {
+        let upstream = match (opts.piped_from, opts.produced_by) {
+            (Some(source), _) => {
+                let mut decompress = self.command();
+                decompress
+                    .args(["x", "-so", "-bsp0", "-bse2", "--"])
+                    .arg(source);
+                Some(decompress)
+            }
+            (None, Some(args)) => {
+                let mut produce = self.command();
+                produce.args(args);
+                Some(produce)
+            }
+            (None, None) => None,
+        };
+        if let Some(mut upstream) = upstream {
             debug_assert!(
                 opts.password.is_none(),
                 "a piped run has no stdin for a password"
             );
-            let mut decompress = self.command();
-            decompress
-                .args(["x", "-so", "-bsp0", "-bse2", "--"])
-                .arg(source)
+            upstream
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
-            let mut child = decompress.spawn().map_err(io)?;
+            let mut child = upstream.spawn().map_err(io)?;
+            drop(upstream);
             let pipe: Stdio = child
                 .stdout
                 .take()
@@ -197,7 +217,11 @@ impl Engine {
         let limit = opts.stdout_limit.unwrap_or(usize::MAX);
         let mut stderr = child.stderr.take().expect("piped stderr");
         let mut outer_stderr = outer.as_mut().and_then(|o| o.stderr.take());
-        let progress = opts.progress.take();
+        // a producer knows how far it is; the compressor reading it does not
+        let (progress, outer_progress) = match opts.produced_by {
+            Some(_) => (None, opts.progress.take()),
+            None => (opts.progress.take(), None),
+        };
 
         let finished = {
             let work = async {
@@ -233,12 +257,28 @@ impl Engine {
                     stderr.read_to_end(&mut all).await?;
                     Ok::<_, std::io::Error>(all)
                 };
-                let read_outer_err = async {
+                let read_outer_err = async move {
                     let mut all = Vec::new();
-                    if let Some(err) = outer_stderr.as_mut() {
-                        err.read_to_end(&mut all).await?;
+                    let Some(err) = outer_stderr.as_mut() else {
+                        return Ok::<_, std::io::Error>(all);
+                    };
+                    let mut chunk = vec![0u8; 4096];
+                    let mut parser = ProgressParser::default();
+                    let mut progress = outer_progress;
+                    loop {
+                        let n = err.read(&mut chunk).await?;
+                        if n == 0 {
+                            break;
+                        }
+                        if let Some(cb) = progress.as_deref_mut() {
+                            parser.feed(&chunk[..n], &mut *cb);
+                        }
+                        all.extend_from_slice(&chunk[..n]);
                     }
-                    Ok::<_, std::io::Error>(all)
+                    if let Some(cb) = progress {
+                        parser.finish(&mut *cb);
+                    }
+                    Ok(all)
                 };
                 let (out, err, outer_err) = tokio::try_join!(read_out, read_err, read_outer_err)?;
                 let status = child.wait().await?;
@@ -267,6 +307,8 @@ impl Engine {
         let ((stdout, truncated), stderr, status, outer_status, outer_err) = done.map_err(io)?;
         let code = status.code().unwrap_or(-1);
         let stderr = String::from_utf8_lossy(&stderr).into_owned();
+        // progress redraws itself with backspaces: one line per redraw instead
+        let upstream_stderr = String::from_utf8_lossy(&outer_err).replace('\u{8}', "\n");
         if truncated {
             return Ok(Output {
                 status: Status::Ok,
@@ -275,15 +317,29 @@ impl Engine {
                 stderr,
                 upstream_failed: false,
                 truncated,
+                upstream_stderr,
             });
         }
         let mut verdict = diagnose(code, &stdout, &stderr);
-        // A damaged tarball shows on the decompressing side; the tar side may
-        // succeed or fail confusingly (docs/engine.md, row 25).
-        let upstream_failed = outer_status.is_some_and(|s| !s.success());
-        if upstream_failed {
-            let detail = String::from_utf8_lossy(&outer_err).trim().to_owned();
-            verdict = Status::Failed(AppError::Unreadable { detail });
+        let mut upstream_failed = false;
+        match (outer_status, opts.produced_by) {
+            // A producer's failure or warnings (an unreadable file) come first:
+            // the compressor reading it saw nothing wrong.
+            (Some(outer), Some(_)) => {
+                let upstream = diagnose(outer.code().unwrap_or(-1), b"", &upstream_stderr);
+                if upstream != Status::Ok {
+                    upstream_failed = !outer.success();
+                    verdict = upstream;
+                }
+            }
+            // A damaged tarball shows on the decompressing side; the tar side
+            // may succeed or fail confusingly (docs/engine.md, row 25).
+            (Some(outer), None) if !outer.success() => {
+                upstream_failed = true;
+                let detail = upstream_stderr.trim().to_owned();
+                verdict = Status::Failed(AppError::Unreadable { detail });
+            }
+            _ => {}
         }
         Ok(Output {
             status: verdict,
@@ -292,6 +348,7 @@ impl Engine {
             stderr,
             upstream_failed,
             truncated,
+            upstream_stderr,
         })
     }
 }

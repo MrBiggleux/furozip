@@ -43,6 +43,11 @@ pub enum AppError {
     #[error("unusable password")]
     InvalidPassword,
 
+    /// Creating: these files or folders could not be read (gone, no
+    /// permission). No archive was written.
+    #[error("unreadable sources: {}", names.join(", "))]
+    SourcesUnreadable { names: Vec<String> },
+
     #[error("cancelled")]
     Cancelled,
 

@@ -6,6 +6,7 @@
 //! - [`safety`] refuses archives that would write outside their destination;
 //! - [`archive`] ties them together to open an archive;
 //! - [`extract`] writes entries out, through a [`staging`] folder;
+//! - [`create`] writes a new archive from files and folders;
 //! - [`inspect`] describes entries and reads previews into memory;
 //! - [`temp`] owns the private temporary folder.
 //!
@@ -15,6 +16,7 @@
 //! Engine behaviour these modules rely on is documented in `docs/engine.md`.
 
 pub mod archive;
+pub mod create;
 pub mod engine;
 pub mod error;
 pub mod extract;
