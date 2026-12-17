@@ -1,5 +1,6 @@
 import { type FormEvent, type SyntheticEvent, useEffect, useId, useRef, useState } from "react";
-import { CompressIcon, FileIcon, FolderIcon, LinkIcon } from "../../components/Icons";
+import { EntryIcon } from "../../components/EntryIcon";
+import { CompressIcon, FolderIcon } from "../../components/Icons";
 import { type MessageKey, useT } from "../../i18n";
 import { useFormat } from "../../i18n/format";
 import { type AppError, type CreateOffer, type CreateOptions, commands, type Format, type SourceItem } from "../../ipc";
@@ -41,14 +42,7 @@ const FORMAT_LABELS: Record<Format, string> = {
 const LISTED = 3;
 
 function ItemIcon({ item }: { item: SourceItem }) {
-  switch (item.kind) {
-    case "dir":
-      return <FolderIcon className="create-item-icon" />;
-    case "link":
-      return <LinkIcon className="create-item-icon" />;
-    default:
-      return <FileIcon className="create-item-icon" />;
-  }
+  return <EntryIcon kind={item.kind} name={item.name} className="create-item-icon" />;
 }
 
 /**
@@ -190,7 +184,7 @@ export function CreateDialog({ offer, busy, onCreate, onClose }: Props) {
 
           <span id={ids.folder}>{t("create.folder")}</span>
           <div className="create-folder" aria-labelledby={ids.folder} role="group">
-            <FolderIcon className="create-item-icon" />
+            <FolderIcon className="kind kind-dir create-item-icon" />
             <span className="create-folder-name">{folder}</span>
             <button type="button" className="secondary" onClick={changeFolder} disabled={sending}>
               {t("create.changeFolder")}

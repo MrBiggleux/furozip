@@ -27,6 +27,19 @@
   --folder: #4a6dab;
   --warning: #b2591b;
   --warning-bg: rgb(178 89 27 / 0.1);
+  --type-image: #23905f;
+  --type-video: #8044cc;
+  --type-audio: #c83d72;
+  --type-pdf: #cc362d;
+  --type-text: #5b6b84;
+  --type-document: #2c68cc;
+  --type-spreadsheet: #1d8046;
+  --type-presentation: #cc6a14;
+  --type-code: #4652c2;
+  --type-archive: #9c6a1a;
+  --type-disk: #687080;
+  --type-font: #0d8585;
+  --type-app: #3f4a5c;
 }
 
 :root[data-theme="dark"] {
@@ -50,6 +63,19 @@
   --folder: #8fa8dc;
   --warning: #f0a35e;
   --warning-bg: rgb(240 163 94 / 0.12);
+  --type-image: #5fcf9b;
+  --type-video: #b38cf0;
+  --type-audio: #f084ad;
+  --type-pdf: #f2776e;
+  --type-text: #a6b3c8;
+  --type-document: #7da9f5;
+  --type-spreadsheet: #58c788;
+  --type-presentation: #f4a65e;
+  --type-code: #95a0f2;
+  --type-archive: #dcac5c;
+  --type-disk: #aeb5c1;
+  --type-font: #52cfcf;
+  --type-app: #bcc6d6;
 }
 
 *,
@@ -950,7 +976,7 @@ button.tool-label {
   box-shadow: inset 0 0 0 2px var(--focus);
 }
 
-.grid:focus .grid-row.selected .kind-dir,
+.grid:focus .grid-row.selected .kind,
 .grid:focus .grid-row.selected .cell {
   color: inherit;
 }
@@ -1559,7 +1585,6 @@ button.tool-label {
 
 .create-item-icon {
   flex: none;
-  color: var(--folder);
 }
 
 .create-grid {
@@ -1798,4 +1823,25 @@ button.link {
   .drop-split .drop-zone-active {
     transform: none;
   }
+}
+
+/* ---------- File types ---------- */
+
+.ftype-image { color: var(--type-image); }
+.ftype-video { color: var(--type-video); }
+.ftype-audio { color: var(--type-audio); }
+.ftype-pdf { color: var(--type-pdf); }
+.ftype-text { color: var(--type-text); }
+.ftype-document { color: var(--type-document); }
+.ftype-spreadsheet { color: var(--type-spreadsheet); }
+.ftype-presentation { color: var(--type-presentation); }
+.ftype-code { color: var(--type-code); }
+.ftype-archive { color: var(--type-archive); }
+.ftype-disk { color: var(--type-disk); }
+.ftype-font { color: var(--type-font); }
+.ftype-app { color: var(--type-app); }
+
+/* on a focused selection, every icon takes the text colour, as in the Finder */
+.grid:focus .grid-row.selected .ftype {
+  color: inherit;
 }

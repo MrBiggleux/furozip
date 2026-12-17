@@ -1,6 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { type Dispatch, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useId, useRef } from "react";
-import { FileIcon, FolderIcon, LinkIcon, LockIcon, SortArrow } from "../../components/Icons";
+import { EntryIcon } from "../../components/EntryIcon";
+import { LockIcon, SortArrow } from "../../components/Icons";
 import { type MessageKey, useT } from "../../i18n";
 import { useFormat } from "../../i18n/format";
 import type { NodeId, Row, Sort, SortKey, ViewInfo } from "../../ipc";
@@ -234,11 +235,14 @@ function Cells({
   format: ReturnType<typeof useFormat>;
   t: ReturnType<typeof useT>;
 }) {
-  const Icon = row.kind === "dir" ? FolderIcon : row.kind === "link" ? LinkIcon : FileIcon;
   return (
     <>
       <div role="gridcell" className="cell col-name">
-        <Icon className={`kind kind-${row.kind}`} aria-label={row.kind === "link" ? t("list.link") : undefined} />
+        <EntryIcon
+          kind={row.kind}
+          name={row.name}
+          {...(row.kind === "link" ? { role: "img", "aria-hidden": false, "aria-label": t("list.link") } : {})}
+        />
         <span className="name" title={row.name}>
           {row.name}
         </span>

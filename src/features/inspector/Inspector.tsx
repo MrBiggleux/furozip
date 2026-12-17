@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { FileIcon, FolderIcon, LinkIcon, LockIcon } from "../../components/Icons";
+import { EntryIcon, FileTypeIcon } from "../../components/EntryIcon";
+import { FileIcon, LockIcon } from "../../components/Icons";
 import { useDebounced } from "../../hooks/useDebounced";
 import { useLocale, useT } from "../../i18n";
 import { type Formatters, useFormat } from "../../i18n/format";
@@ -80,7 +81,6 @@ function Entry({
   const format = useFormat();
   const locale = useLocale();
   const root = details.name === "";
-  const Icon = details.kind === "dir" ? FolderIcon : details.kind === "link" ? LinkIcon : FileIcon;
   const share = ratio(details.size, details.packed);
   // two significant digits: 62 %, but 0.41 % rather than 0 % for a text that packs well
   const percent = new Intl.NumberFormat(locale, { style: "percent", maximumSignificantDigits: 2 });
@@ -98,7 +98,11 @@ function Entry({
   return (
     <div className="inspector-entry">
       <header className="inspector-head">
-        <Icon className={`inspector-icon kind kind-${details.kind}`} width="32" height="32" />
+        {root ? (
+          <FileTypeIcon file="archive" className="inspector-icon" width="32" height="32" />
+        ) : (
+          <EntryIcon kind={details.kind} name={details.name} className="inspector-icon" width="32" height="32" />
+        )}
         <div>
           <h2 title={root ? archiveName : details.name}>{root ? archiveName : details.name}</h2>
           {!root && <p title={details.folder || archiveName}>{details.folder || archiveName}</p>}
