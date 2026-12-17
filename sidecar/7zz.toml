@@ -1,0 +1,28 @@
+# Pinned 7-Zip console engine (7zz), embedded as the Tauri sidecar.
+#
+# 7-zip.org publishes no checksums. Both digests below were computed on
+# 2026-12-17 from the GitHub release (github.com/ip7z/7zip, tag 26.06) and
+# matched the SourceForge mirror (downloads.sourceforge.net/project/sevenzip)
+# byte for byte. scripts/fetch-7zz.sh refuses any file that does not match.
+#
+# To upgrade: change version + urls, run the script with FUROZIP_PIN=1 to print
+# the new digests, cross-check them against a second mirror, update this file,
+# then re-run the engine test suite and docs/engine.md.
+
+version = "26.06"
+released = "2026-11-06"
+license = "GNU LGPL 2.1+ with unRAR restriction, BSD 2/3-clause parts (THIRD_PARTY_LICENSES/7-Zip/License.txt)"
+
+# Shipped in the app: Apple Silicon, LC_BUILD_VERSION minos 11.0, signed ad hoc by the vendor.
+[aarch64-apple-darwin]
+url = "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-mac.tar.xz"
+mirror = "https://downloads.sourceforge.net/project/sevenzip/7-Zip/26.06/7z2606-mac.tar.xz"
+archive_sha256 = "b6f17920b4240940461dac8ef4009891881ac44d2a5ead625ede2ec8472185dd"
+binary_sha256 = "56cf8eb2fdc6f9c0ac5d7a3cd238505814ac8ed6b88a7c64a7e3256036252c60"
+
+# Development and tests on Linux only; never shipped.
+[x86_64-unknown-linux-gnu]
+url = "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-linux-x64.tar.xz"
+mirror = "https://downloads.sourceforge.net/project/sevenzip/7-Zip/26.06/7z2606-linux-x64.tar.xz"
+archive_sha256 = "2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e"
+binary_sha256 = "f94066e93f9a807547a3bff1021b3ec79d5ea4f57dfead018e9698182ad283b5"

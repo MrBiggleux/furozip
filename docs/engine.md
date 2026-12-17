@@ -1,0 +1,128 @@
+# 7zz engine: observed behaviour
+
+Furozip delegates all archive work to the official 7-Zip console build (`7zz`),
+shipped as a Tauri sidecar. This document records how that binary actually
+behaves, as established by the integration tests in `crates/core/tests/`.
+The step 2 runner, parser and safety rules are built on it.
+
+Re-run the suite and update this page whenever `sidecar/7zz.toml` changes:
+
+```bash
+scripts/fetch-7zz.sh && cargo test -p furozip-core -- --nocapture
+```
+
+## Binary
+
+| | |
+|---|---|
+| Version | 7-Zip 26.06 (2026-11-06) |
+| Source | github.com/ip7z/7zip release `26.06`, cross-checked against the SourceForge mirror |
+| macOS asset | `7z2606-mac.tar.xz`, SHA-256 `b6f17920…72185dd`; `7zz` SHA-256 `56cf8eb2…6252c60` |
+| Architecture | thin Mach-O arm64, `LC_BUILD_VERSION` minos **11.0**, SDK 26.5: fine for our macOS 14 floor |
+| Signature | carries an `LC_CODE_SIGNATURE` (vendor signature, to be replaced by ours at step 9) |
+| Formats | `7zz i` lists 7z, zip, tar, gzip, bzip2, xz, zstd, Rar, Rar5, Iso, Udf, Dmg, Hfs, APFS, Cab, Arj, Lzh, Cpio, Xar, Wim… |
+
+Full digests live in `sidecar/7zz.toml`; `engine_binary::binary_digest_matches_lock`
+fails if the installed binary differs.
+
+## Results
+
+Status columns: ✅ confirmed · ⚠️ differs from the earlier note, or constrains the design ·
+⏳ not run yet. "23.01" is the behaviour previously observed on Linux.
+
+| # | Behaviour | 23.01 (Linux) | 26.06 Linux | 26.06 macOS | Test |
+|---|---|---|---|---|---|
+| 1 | Creation: `a -p` reads the password from stdin, one prompt, no confirmation | yes | ✅ | ⏳ | `engine_password::create_7z_with_hidden_names_reads_stdin_once` |
+| 2 | Reading (`l`, `t`, `x`): password from stdin | "`-p` without value" | ⚠️ **omit `-p`**: 7zz prompts by itself. A bare `-p` means *empty password* and never prompts | ⏳ | `bare_p_on_read_means_empty_password` |
+| 3 | `-mhe=on` hides the list; `l -slt` with stdin closed | exit 255 | ✅ exit 255, `Break signaled`, no name leaked | ⏳ | `hidden_names_list_with_closed_stdin_is_255_and_leaks_nothing` |
+| 4 | Wrong password, hidden names | exit 2, ambiguous | ✅ exit 2, `Cannot open encrypted archive. Wrong password?` | ⏳ | `hidden_names_wrong_password_is_2_with_ambiguous_message` |
+| 5 | Retry without reopening | — | ✅ each attempt is a separate process | ⏳ | `hidden_names_retry_with_right_password_lists` |
+| 6 | Wrong password, visible names (7z) | — | ✅ `t`/`x` exit 2, `Data Error in encrypted file. Wrong password? : <entry>` | ⏳ | `visible_names_test_and_extract` |
+| 7 | ZIP default cipher | ZipCrypto | ✅ `Method = ZipCrypto Store` | ⏳ | `zip_defaults_to_zipcrypto_via_stdin` |
+| 8 | ZIP AES-256 | `-mem=AES256` | ✅ `Method = AES-256 …` | ⏳ | `zip_aes256_with_mem_switch` |
+| 9 | Encrypted ZIP created with the password on stdin | never tested | ✅ | ⏳ | same |
+| 10 | Test a ZIP with the password on stdin | yes | ✅ exit 0 / wrong: exit 2, `Wrong password : <entry>` | ⏳ | `zip_test_reads_password_from_stdin` |
+| 11 | **Non-ASCII ZIP password** | never tested | ⚠️ **refused**: exit 2, `E_INVALIDARG`, ZipCrypto and AES alike (`café`, `⚡`, `日本`). 7z accepts any Unicode | ⏳ | `zip_rejects_non_ascii_passwords` |
+| 12 | `-mhe=on` on ZIP | — | ✅ refused, exit 2, `E_INVALIDARG` | ⏳ | `hide_names_switch_is_rejected_for_zip` |
+| 13 | Damaged hidden-names 7z, right password | — | ⚠️ damage inside the encrypted header reads exactly like a wrong password; damage to the header descriptor gives `Cannot open the file as [7z] archive` + `Headers Error` | ⏳ | `hidden_names_damage_*` |
+| 14 | Unreadable input | — | ✅ truncated: `Cannot open the file as [7z] archive`; not an archive: `Cannot open the file as archive`; exit 2, never "Wrong password" | ⏳ | `unreadable_inputs_are_distinguishable_from_password_errors` |
+| 15 | Extract a selection | never tested | ✅ names are anchored at the root; a directory brings its subtree; `-spd` makes `*?[]` literal; `@list` + `-scsUTF-8` for long selections | ⏳ | `engine_extract::selection_*` |
+| 16 | Progress | never tested | ✅ `-bsp1` writes `NN% <n> - <entry>` to stdout, redrawn with backspaces, a few updates per second; `-bso0 -bse2` keep stdout for progress only | ⏳ | `progress_is_reported_on_stdout_with_bsp1` |
+| 17 | Cancellation | never tested | ✅ SIGTERM: exit 255 (`Break signaled`) within ~20 ms; SIGKILL: killed. ⚠️ **partial files stay on disk** in both cases | ⏳ | `cancel_with_*` |
+| 18 | Duplicate path inside one archive | — | ⚠️ triggers the overwrite question even in an empty folder; stdin closed → exit 255. `-aou` keeps both (`name_1`) | ⏳ | `duplicate_entry_prompts_and_closed_stdin_aborts` |
+| 19 | Accented names, 7z/ZIP/TAR round trip | never tested | ✅ byte for byte; NFC and NFD each preserved | ⏳ | `engine_names::accented_names_round_trip_byte_for_byte` |
+| 20 | ZIP with UTF-8 names, flag set or not (macOS Archive Utility style) | — | ✅ exact | ⏳ | `zip_with_utf8_*` |
+| 21 | **Legacy ZIP (CP437/CP850, no UTF-8 flag)** | never tested | ⚠️ no conversion: the raw OEM bytes are listed and written as the file name (invalid UTF-8); `-mcp=850/437` changes nothing | ⏳ critical on APFS | `zip_with_legacy_code_page_names`, `zip_code_page_switch_does_not_convert_on_unix` |
+| 22 | No locale at all (app launched from the Finder) | — | ✅ 7zz falls back to `locale=C.UTF-8`, names unchanged | ⏳ | `missing_locale_does_not_change_utf8_names` |
+| 23 | Direct `.tar.gz` / `.tar.bz2` / `.tar.xz` | never tested | ⚠️ shows one inner `x.tar`. gzip stores its name, bzip2 and xz have **no `Path` line** (derive it from the archive name); bzip2 has an empty `Size` | ⏳ | `engine_tar::direct_listing_shows_only_the_inner_tar` |
+| 24 | Nested type chain (`-ttar.gzip` …) | — | ⚠️ `E_NOTIMPL` for every stream codec | ⏳ | `nested_type_chain_is_not_implemented` |
+| 25 | Pipeline `7zz x -so A \| 7zz l/x -si -ttar` | — | ✅ lists, extracts all, extracts a selection. ⚠️ on damage only the decompressing side fails (exit 2): check both exit codes | ⏳ | `pipeline_*` |
+| 26 | Hostile archive: does the listing show the danger? | never tested | ✅ TAR: `../`, absolute paths, `Symbolic Link`, `Hard Link` targets. ⚠️ ZIP and 7z: paths yes, but a symlink is only visible as `l` in `Attributes`; its target is the entry data (read it with `x -so`) | ⏳ | `engine_hostile::*_listing_*` |
+| 27 | Hostile archive: anything written outside? | never tested | ✅ **nothing**, for TAR, ZIP, 7z and `.tar.gz` via the pipeline (see below) | ⏳ | `hostile_*_writes_nothing_outside` |
+| 28 | `-snld20` | — | ⚠️ recreates the dangerous links: **never use** | ⏳ | `snld20_recreates_dangerous_links` |
+
+### What 7zz does with hostile entries (default switches + `-aou`)
+
+| Entry | Result | Exit |
+|---|---|---|
+| `../../x` | written as `dest/x` | 0 for that entry |
+| `/abs/path/x` | re-rooted: `dest/abs/path/x` | 0 |
+| symlink `l -> ../..` (TAR, ZIP, 7z) | replaced by an empty regular file, `Dangerous link path was ignored` | 2 |
+| `l/x` written through that link | fails: `Not a directory` | 2 |
+| symlink to an absolute path | kept, but re-rooted inside dest (`dest/abs/path`): harmless, yet it embeds the extraction path and would dangle after a move | 0 |
+| file over a symlink of the same name | renamed `name_1` by `-aou`, nothing written through the link | 0 |
+| hard link to `../..` or to an absolute path | refused (`Dangerous link path was ignored` / `Cannot create hard link`) | 2 |
+| `..\..\x` in ZIP | literal file name `..\..\x` on Unix | 0 |
+
+7zz is a solid second line of defence, but not the policy. Furozip refuses
+these archives itself, before extracting (see below).
+
+## Decisions for step 2
+
+**Switches**
+
+| Operation | Command line | stdin |
+|---|---|---|
+| List | `l -slt <archive>` | password line or nothing, then closed |
+| Test | `t -bso0 -bse2 -bsp1 <archive>` | same |
+| Extract | `x -bso0 -bse2 -bsp1 -aou -spd -o<staging> <archive> [names \| -scsUTF-8 @list]` | same |
+| Read one entry | `x -so -spd <archive> <name> -x!<name>/` | same |
+| Create 7z | `a -bso0 -bse2 -bsp1 -t7z -p -mhe=on <archive> …` | password line, then closed |
+| Create ZIP | `a … -tzip -p -mem=AES256 …` | same (ASCII password only) |
+| `.tar.gz/.bz2/.xz` | `x -so <archive>` piped into `l -slt -si -ttar` or `x … -si -ttar` | — |
+
+Never: `-p` on read operations, `-y`, `-snld*`, a password in argv.
+
+**Consequences**
+
+- **Locked or failed.** Exit 255 with `Enter password` on a listing → `locked`. Exit 2 with
+  `Wrong password?` → back to `locked` with « Mot de passe incorrect ou archive abîmée »
+  (row 13 shows the ambiguity is real). `Cannot open the file as … archive` → `failed`.
+- **Encrypted content with a visible list.** The listing succeeds with stdin closed and
+  `Encrypted = +`. The password is asked at the first extraction.
+- **Weak encryption.** `Method` starting with `ZipCrypto` → « Chiffrement faible ».
+- **ZIP passwords.** Limited to printable ASCII in the creation form, with the reason;
+  7z remains the recommended choice.
+- **Cancellation.** Always runs into a staging directory that Furozip deletes after
+  `wait()`. 7zz never cleans up.
+- **Safety, pre-check (listing).** Refuse any entry whose path has a `..` component or is
+  absolute, any TAR symlink or hard link whose target is absolute or leaves the archive
+  root once resolved, and any ZIP/7z link (`Attributes` with `l`) whose target, read with
+  `x -so`, does the same.
+- **Safety, post-check (staging).** Before moving anything, walk the staging directory:
+  no symlink may resolve outside it, no hard link may point outside it.
+- **Selection.** Paths are passed as listed, with `-spd`. A file whose name is also a
+  directory prefix needs `-x!name/`.
+- **Compressed tarballs.** Each operation decompresses the whole stream again. Listing a
+  large `.tar.gz` costs a full read; the size to reserve is unknown for bzip2
+  (and only modulo 4 GiB for gzip).
+
+## Open points and alternatives
+
+| Point | Status | Plan |
+|---|---|---|
+| Legacy code-page ZIP names on APFS | ⏳ needs the Mac run | If APFS rejects the raw bytes or 7zz mangles them: decode non-UTF-8 names in Rust (CP437 by default, as 7-Zip for Windows does) for display, and extract those entries one by one with `x -so` into the decoded name. |
+| Behaviour without locale on macOS | ⏳ | If names change, keep forcing `LC_ALL=en_US.UTF-8` (already planned). |
+| `.tar.gz` traversal | nested types unsupported | Pipeline (chosen). Alternative if pipelines prove fragile: decompress once into the private temp folder, at the cost of disk space. |
+| Non-ASCII ZIP passwords | refused by 7zz | ASCII-only ZIP passwords in the UI. No workaround with 7zz alone. |
+| Damaged vs wrong password (hidden names) | ambiguous by design | Single message, as specified. |
