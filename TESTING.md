@@ -59,7 +59,9 @@ Last run: 2026-12-17, Apple Silicon, macOS, Node 26, Rust 1.100: window and welc
 text, appearance and language (system and overridden), both kept after a relaunch,
 About with both licenses, no console error: OK. Icon: the knot did not stand out and
 the drawing sat low; redrawn (knot outlined and lighter, content centred).
-Not reported yet: keyboard use of About, Reduce motion, the private folder checks.
+Then: About fully usable with the keyboard (Esc, Tab, Shift-Tab, Enter/Space on a
+license), Reduce motion fine, private folder `drwx------` while running, emptied by
+Cmd-Q (marker file gone) and at the next launch after the process was killed.
 
 ## Acceptance criteria (V1)
 
