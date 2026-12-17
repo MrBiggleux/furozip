@@ -3,7 +3,7 @@
 A desktop archive explorer for macOS, in the spirit of 7-Zip. The name comes
 from the *furoshiki*, the Japanese wrapping cloth.
 
-> Work in progress. Step 1 of the plan: validating the 7-Zip engine before any UI.
+> Work in progress. Step 2 of the plan: the Rust core (no UI yet).
 
 ## Principles
 
@@ -18,8 +18,14 @@ Linux x86-64 works for the engine tests.
 
 ```bash
 scripts/fetch-7zz.sh                 # pinned 7zz, verified against sidecar/7zz.toml
-cargo test -p furozip-core           # engine validation suite
+cargo test -p furozip-core           # engine validation + core tests
+cargo test --release -p furozip-core --test core_perf -- --nocapture   # 100k-entry timings
+cargo run -p furozip-core --example browse -- some.zip --find report  # browse from the terminal
 ```
+
+`crates/core` holds everything that does not need a window: the 7zz runner
+(`engine`), the `-slt` parser (`listing`), the in-memory tree with sort and search
+(`tree`), the safety checks (`safety`), passwords (`secret`) and errors (`error`).
 
 - `docs/engine.md`: how 7zz actually behaves, and the decisions derived from it
 - `TESTING.md`: manual checks

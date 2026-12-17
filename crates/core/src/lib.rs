@@ -1,6 +1,20 @@
 //! Furozip core: everything that decides, independent of Tauri.
 //!
-//! Step 1 only validates the 7zz engine through the integration tests in
-//! `tests/`. The engine runner, listing parser, archive tree and safety rules
-//! land in step 2; see `docs/engine.md` for the observed engine behaviour
-//! they are built on.
+//! - [`engine`] runs the pinned 7zz: password on stdin, progress, cancellation;
+//! - [`listing`] parses `l -slt`; [`tree`] keeps the archive as an arena and
+//!   serves sorted, filtered pages of one folder at a time;
+//! - [`safety`] refuses archives that would write outside their destination;
+//! - [`archive`] ties them together to open an archive.
+//!
+//! Engine behaviour these modules rely on is documented in `docs/engine.md`.
+
+pub mod archive;
+pub mod engine;
+pub mod error;
+pub mod listing;
+pub mod names;
+pub mod safety;
+pub mod secret;
+pub mod tree;
+
+pub use error::{AppError, Result};

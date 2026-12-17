@@ -118,7 +118,11 @@ Never: `-p` on read operations, `-y`, `-snld*`, a password in argv.
   legacy code-page name: shown decoded, renamed in staging after extraction.
 - **Compressed tarballs.** Each operation decompresses the whole stream again. Listing a
   large `.tar.gz` costs a full read; the size to reserve is unknown for bzip2
-  (and only modulo 4 GiB for gzip).
+  (and only modulo 4 GiB for gzip). The pipeline is tried only when the single stream
+  entry ends in `.tar`. `-si -ttar` accepts **any** byte stream as an empty tar (exit 0,
+  no entries): an empty result means "not a tar", and Furozip then shows the single
+  compressed file (`core_archive::compressed_tarballs_are_traversed`). When the
+  decompressing side fails, its error wins (truncated `.tar.gz` → unreadable).
 
 ## Open points and alternatives
 

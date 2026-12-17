@@ -22,6 +22,21 @@ development step; every acceptance criterion ends up either here or in a test.
 Last run: 2026-12-17, Apple Silicon, macOS, Rust 1.100: all tests pass; vendor binary
 signed ad hoc (linker-signed, no team). Results in docs/engine.md.
 
+## Step 2: Rust core (macOS)
+
+- [ ] `cargo test -p furozip-core` passes.
+- [ ] `cargo test --release -p furozip-core --test core_perf -- --nocapture`: the
+      "core: parse + tree + sorted first page" line stays under 500 ms; note the
+      "7zz + core, 100k-entry ZIP" time.
+- [ ] `cargo run -p furozip-core --example browse -- <archive>` on your own
+      archives: ZIP, 7z, TAR.GZ, RAR, ISO, DMG. The format, sizes, dates and
+      accented names look right; `--dir a/b`, `--find`, `--sort size --desc` work.
+- [ ] A 7z with hidden names: without `--password-stdin` it says the names are
+      hidden; `printf '%s\n' 'pw' | … --password-stdin` lists it; a wrong password
+      prints `wrongPasswordOrCorrupt`.
+- [ ] A ZIP made with the macOS Finder ("Compress") and an old Windows ZIP with
+      accents: names readable, no `__MACOSX` surprise in the counts.
+
 ## Acceptance criteria (V1)
 
 | Criterion | Where it is verified |
@@ -29,5 +44,8 @@ signed ad hoc (linker-signed, no team). Results in docs/engine.md.
 | Password absent from processes, logs and disk | engine: never in argv (`engine_password`); app: step 6 checks below |
 | No hostile archive writes outside the destination | engine: `engine_hostile`; app: step 5 |
 | No partial file after cancellation | engine shows 7zz leaves them (`cancel_with_*`); app: step 5 |
+| 100k files displayed in under 2 s | core share < 500 ms (`core_perf`, release); app: step 4 |
+| No name visible before the password when hidden | core: `hidden_names_lock_then_unlock_with_retry`; app: step 6 |
+| Retry possible without reopening | core: same test (open again with another password); app: step 6 |
 | Accented names intact after create + extract | engine: `accented_names_round_trip_byte_for_byte`; app: step 7 |
 | Everything else | added as the steps land |
