@@ -5,6 +5,7 @@ use furozip_core::engine::Engine;
 use furozip_core::staging::Journal;
 use furozip_core::temp::PrivateTemp;
 
+use crate::create::Creations;
 use crate::jobs::Jobs;
 use crate::locales;
 use crate::prefs::{Choices, Preferences, resolve_language};
@@ -19,6 +20,8 @@ pub struct AppState {
     pub system_languages: Vec<String>,
     pub sessions: Sessions,
     pub jobs: Jobs,
+    /// Files and folders offered for a new archive.
+    pub creations: Creations,
     /// Staging folders in use, swept at startup and at quit.
     pub journal: Journal,
 }

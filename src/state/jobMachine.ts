@@ -1,14 +1,22 @@
 import type { AppError } from "../ipc/bindings/AppError";
 import type { Conflict } from "../ipc/bindings/Conflict";
+import type { CreateOptions } from "../ipc/bindings/CreateOptions";
 import type { ExtractTarget } from "../ipc/bindings/ExtractTarget";
 import type { JobEvent } from "../ipc/bindings/JobEvent";
 
-/** What was asked for: kept to ask again once the password is known. */
+/**
+ * What was asked for: kept to ask again once the password is known. A
+ * creation's password is not part of it: it goes to Rust once, never into state.
+ */
 export type JobRequest =
   | { kind: "extract"; session: number; target: ExtractTarget }
-  | { kind: "open"; session: number; view: number; index: number };
+  | { kind: "open"; session: number; view: number; index: number }
+  | { kind: "create"; offer: number; options: CreateOptions };
 
 export type JobKind = JobRequest["kind"];
+
+/** Rust asks for a password only to read an archive, never to create one. */
+export type ReadRequest = Exclude<JobRequest, { kind: "create" }>;
 
 /** Where a running job stands, as last reported by Rust. */
 interface Running {
@@ -34,10 +42,12 @@ export type JobState =
    * Rust answered `passwordRequired`: the dialog asks, `unlock` checks, and the
    * same request starts again. `checking`: a password is on its way.
    */
-  | { status: "password"; run: number; kind: JobKind; request: JobRequest; checking: boolean; error: AppError | null }
+  | { status: "password"; run: number; kind: JobKind; request: ReadRequest; checking: boolean; error: AppError | null }
   | ({ status: "running" } & Running)
   | ({ status: "conflict"; conflict: Conflict } & Running)
   | { status: "done"; run: number; kind: JobKind; job: number; destination: string; written: number; skipped: number }
+  /** `name`: the archive's file name, perhaps with " 2" added. */
+  | { status: "created"; run: number; kind: JobKind; job: number; name: string; size: number }
   | { status: "failed"; run: number; kind: JobKind; destination: string | null; error: AppError }
   | { status: "cancelled"; run: number; kind: JobKind };
 
@@ -45,7 +55,7 @@ export type JobAction =
   | { type: "start"; run: number; kind: JobKind }
   /** The command answered: `started` false means nothing will come (panel cancelled). */
   | { type: "settled"; run: number; started: boolean }
-  | { type: "needsPassword"; run: number; request: JobRequest }
+  | { type: "needsPassword"; run: number; request: ReadRequest }
   | { type: "checkPassword" }
   | { type: "passwordRejected"; error: AppError }
   /** The password dialog was cancelled. */
@@ -144,6 +154,8 @@ function onEvent(state: Exclude<JobState, { status: "idle" | "password" }>, even
             skipped: event.skipped,
           }
         : state;
+    case "created":
+      return current ? { status: "created", run, kind, job: current.job, name: event.name, size: event.size } : state;
     case "failed":
       return { status: "failed", run, kind, destination: current?.destination ?? null, error: event.error };
     case "cancelled":

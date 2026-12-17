@@ -29,5 +29,9 @@ tauri = { version = "2.13", features = [] }
 tokio = { version = "1.54", features = ["rt", "macros", "fs", "sync"] }
 ts-rs = "12.0"
 
+# the dialog plugin's own panel library: it can pick files and folders at once
+[target.'cfg(target_os = "macos")'.dependencies]
+rfd = { version = "0.18", default-features = false }
+
 [lints]
 workspace = true

@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { ExtractIcon, LockIcon, OpenIcon, PanelIcon, WarningIcon } from "../../components/Icons";
+import { CompressIcon, ExtractIcon, LockIcon, OpenIcon, PanelIcon, WarningIcon } from "../../components/Icons";
 import { useDebounced } from "../../hooks/useDebounced";
 import { useT } from "../../i18n";
 import { useFormat } from "../../i18n/format";
@@ -162,6 +162,15 @@ export function Browser({ session, summary, jobs, layout }: Props) {
           onClick={() => void commands.pickArchive()}
         >
           <OpenIcon />
+        </button>
+        <button
+          type="button"
+          className="tool"
+          title={t("toolbar.create")}
+          aria-label={t("toolbar.create")}
+          onClick={() => void commands.pickSources()}
+        >
+          <CompressIcon />
         </button>
         <button
           type="button"

@@ -13,7 +13,8 @@ use furozip_core::tree::{Folder, NodeId, Row, Sort};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
-use crate::jobs::{self, ExtractTarget, JobEvent, JobId, JobKind};
+use crate::create::{CreateOptions, OfferId};
+use crate::jobs::{self, CreateJob, ExtractTarget, JobEvent, JobId, JobKind};
 use crate::prefs::{Layout, Preferences};
 use crate::session::{ArchiveEvent, Inspection, SessionId, Target, ViewId, ViewInfo};
 use crate::state::AppState;
@@ -281,6 +282,61 @@ pub fn reveal_job(state: State<'_, AppState>, job: JobId) -> Result<(), AppError
     match state.jobs.revealable(job) {
         Some(paths) => jobs::reveal(&paths),
         None => Ok(()),
+    }
+}
+
+/// Show the panel to choose files and folders to compress; the choice comes
+/// back as a `create-request` event.
+#[tauri::command]
+pub fn pick_sources<R: Runtime>(app: AppHandle<R>) {
+    crate::create::pick_sources(&app);
+}
+
+/// Save the offered archive in another folder: the folder panel, then its
+/// name. `None`: cancelled, or the offer was replaced.
+#[tauri::command]
+pub async fn change_create_folder<R: Runtime>(app: AppHandle<R>, offer: OfferId) -> Option<String> {
+    crate::create::change_folder(&app, offer).await
+}
+
+/// Write the offered sources into a new archive, reporting on `events`.
+/// Refused before anything starts (bad name, password that cannot work,
+/// source gone): the error. `false`: the offer was replaced, or another job
+/// runs. The password is kept only while the job runs.
+#[tauri::command]
+pub fn create_archive<R: Runtime>(
+    app: AppHandle<R>,
+    offer: OfferId,
+    options: CreateOptions,
+    password: Option<Password>,
+    events: Channel<JobEvent>,
+) -> Result<bool, AppError> {
+    let state = app.state::<AppState>();
+    if state.jobs.busy() {
+        return Ok(false);
+    }
+    let Some((sources, folder)) = state.creations.get(offer) else {
+        return Ok(false);
+    };
+    let work = CreateJob {
+        sources,
+        folder,
+        options,
+        password,
+    };
+    furozip_core::create::check(&work.request())?;
+    let started = jobs::start_create(&app, events, work);
+    if started {
+        state.creations.take(offer);
+    }
+    Ok(started)
+}
+
+/// Open the archive a finished creation wrote.
+#[tauri::command]
+pub fn open_job<R: Runtime>(app: AppHandle<R>, job: JobId) {
+    if let Some(path) = app.state::<AppState>().jobs.created(job) {
+        crate::session::open(&app, path);
     }
 }
 

@@ -4,6 +4,7 @@ import { DropOverlay } from "./components/DropOverlay";
 import { StatePanel } from "./components/StatePanel";
 import { Welcome } from "./components/Welcome";
 import { Browser } from "./features/browser/Browser";
+import { CreateDialog } from "./features/create/CreateDialog";
 import { ConflictDialog } from "./features/jobs/ConflictDialog";
 import { JobPanel } from "./features/jobs/JobPanel";
 import { PasswordDialog } from "./features/password/PasswordDialog";
@@ -11,12 +12,22 @@ import { PasswordForm } from "./features/password/PasswordForm";
 import { useTheme } from "./hooks/useTheme";
 import { I18nProvider, useT } from "./i18n";
 import { useFormat } from "./i18n/format";
-import { commands, inTauri, type Layout, type Preferences, useRustEvent } from "./ipc";
+import {
+  type CreateOffer,
+  commands,
+  type DragHover,
+  inTauri,
+  type Layout,
+  type Preferences,
+  useRustEvent,
+} from "./ipc";
 import { errorMessage } from "./ipc/errors";
 import { type ArchiveHandle, useArchive } from "./state/useArchive";
 import { type Jobs, useJobs } from "./state/useJobs";
 
 /** Outside Tauri (plain `npm run dev` in a browser): follow the browser. */
+const noDrag: DragHover = { active: false, canOpen: false, zone: "compress" };
+
 const browserPreferences: Preferences = {
   appearance: "system",
   language: navigator.language.toLowerCase().startsWith("fr") ? "fr" : "en",
@@ -60,8 +71,11 @@ function Shell({ preferences }: { preferences: Preferences }) {
   const archive = useArchive();
   // jobs outlive the archive view: an extraction goes on if another archive is opened
   const jobs = useJobs();
-  const [dragging, setDragging] = useState(false);
-  useRustEvent("drag-hover", setDragging);
+  const [hover, setHover] = useState(noDrag);
+  useRustEvent("drag-hover", setHover);
+  // files offered by the panel or a drop: the latest offer replaces the form
+  const [offer, setOffer] = useState<CreateOffer | null>(null);
+  useRustEvent("create-request", setOffer);
 
   return (
     <main className="app">
@@ -79,7 +93,16 @@ function Shell({ preferences }: { preferences: Preferences }) {
           onCancel={jobs.abandon}
         />
       )}
-      <DropOverlay visible={dragging} />
+      {offer && (
+        <CreateDialog
+          key={offer.offer}
+          offer={offer}
+          busy={jobs.busy}
+          onCreate={(options, password) => jobs.create(offer.offer, options, password)}
+          onClose={() => setOffer(null)}
+        />
+      )}
+      <DropOverlay hover={hover} />
       {aboutOpen && <AboutDialog onClose={() => setAboutOpen(false)} />}
     </main>
   );

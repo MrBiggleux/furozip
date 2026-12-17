@@ -2,6 +2,7 @@
 //! the commands the UI may call. Rust decides, React displays.
 
 mod commands;
+mod create;
 mod jobs;
 mod locales;
 mod menu;
@@ -11,7 +12,7 @@ mod state;
 
 use std::sync::Mutex;
 
-use tauri::{AppHandle, DragDropEvent, Emitter, Manager, Runtime, Theme, WindowEvent};
+use tauri::{AppHandle, Manager, Runtime, Theme, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::prefs::{Appearance, Choices};
@@ -43,6 +44,7 @@ pub fn run() {
                 system_languages: sys_locale::get_locales().collect(),
                 sessions: Default::default(),
                 jobs: Default::default(),
+                creations: Default::default(),
                 journal,
             });
             apply_preferences(app.handle())?;
@@ -58,24 +60,9 @@ pub fn run() {
         })
         .on_menu_event(menu::on_event)
         .on_window_event(|window, event| {
-            // files dropped on the window: Rust gets the paths, the UI only a hover flag
+            // files dropped on the window: Rust gets the paths, the UI only the zone
             if let WindowEvent::DragDrop(drop) = event {
-                let app = window.app_handle();
-                match drop {
-                    DragDropEvent::Enter { .. } => {
-                        let _ = app.emit("drag-hover", true);
-                    }
-                    DragDropEvent::Leave => {
-                        let _ = app.emit("drag-hover", false);
-                    }
-                    DragDropEvent::Drop { paths, .. } => {
-                        let _ = app.emit("drag-hover", false);
-                        if let Some(path) = paths.first() {
-                            session::open(app, path.clone());
-                        }
-                    }
-                    _ => {}
-                }
+                create::on_drag(window, drop);
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -95,6 +82,10 @@ pub fn run() {
             commands::resolve_conflict,
             commands::cancel_job,
             commands::reveal_job,
+            commands::pick_sources,
+            commands::change_create_folder,
+            commands::create_archive,
+            commands::open_job,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Furozip")

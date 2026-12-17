@@ -24,6 +24,10 @@ const COMMANDS: &[&str] = &[
     "resolve_conflict",
     "cancel_job",
     "reveal_job",
+    "pick_sources",
+    "change_create_folder",
+    "create_archive",
+    "open_job",
 ];
 
 fn main() {

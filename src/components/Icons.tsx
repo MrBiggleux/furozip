@@ -147,3 +147,25 @@ export function ChevronIcon(props: IconProps) {
     </Icon>
   );
 }
+
+export function CompressIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path
+        d="M2 8.5v4.2c0 .7.6 1.3 1.3 1.3h9.4c.7 0 1.3-.6 1.3-1.3V8.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+      />
+      <path
+        d="M8 2v8.5M5 7.5l3 3 3-3"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Icon>
+  );
+}

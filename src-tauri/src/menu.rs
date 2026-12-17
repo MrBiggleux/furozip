@@ -12,6 +12,7 @@ use crate::state::AppState;
 
 const ABOUT: &str = "about";
 const OPEN: &str = "open";
+const NEW_ARCHIVE: &str = "newArchive";
 const EXTRACT_ALL: &str = "extractAll";
 const EXTRACT_SELECTION: &str = "extractSelection";
 const SIDEBAR: &str = "sidebar";
@@ -61,6 +62,13 @@ pub fn build<R: Runtime>(
         t("menu.file"),
         true,
         &[
+            &MenuItem::with_id(
+                app,
+                NEW_ARCHIVE,
+                t("menu.newArchive"),
+                true,
+                Some("CmdOrCtrl+N"),
+            )?,
             &MenuItem::with_id(app, OPEN, t("menu.open"), true, Some("CmdOrCtrl+O"))?,
             &sep()?,
             &MenuItem::with_id(
@@ -207,6 +215,10 @@ pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     let action = match id {
         OPEN => {
             crate::pick_archive(app);
+            return;
+        }
+        NEW_ARCHIVE => {
+            crate::create::pick_sources(app);
             return;
         }
         EXTRACT_ALL => Some(MenuAction::ExtractAll),

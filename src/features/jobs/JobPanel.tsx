@@ -39,7 +39,9 @@ export function JobPanel({ jobs }: { jobs: Jobs }) {
       const title =
         state.kind === "open"
           ? t("job.opening", { name: state.destination })
-          : t("job.extracting", { folder: state.destination });
+          : state.kind === "create"
+            ? t("job.creating", { name: state.destination })
+            : t("job.extracting", { folder: state.destination });
       return (
         // opening a small file is instant: the card only shows if it takes a while
         <section className={`job${state.kind === "open" ? " job-delayed" : ""}`} aria-label={title}>
@@ -75,13 +77,36 @@ export function JobPanel({ jobs }: { jobs: Jobs }) {
           </button>
         </section>
       );
+    case "created":
+      return (
+        <section className="job job-end job-created" role="status">
+          <CheckIcon className="job-icon job-ok" />
+          <p className="job-summary">
+            <strong>{t("job.created", { name: state.name })}</strong>
+            <span className="job-size">{format.size(state.size)}</span>
+          </p>
+          <button type="button" className="secondary" onClick={jobs.reveal}>
+            {t("job.reveal")}
+          </button>
+          <button type="button" className="secondary" onClick={jobs.openCreated}>
+            {t("job.openCreated")}
+          </button>
+          <button type="button" onClick={dismiss}>
+            {t("job.close")}
+          </button>
+        </section>
+      );
     case "failed":
       return (
         <section className="job job-end" role="alert">
           <WarningIcon className="job-icon job-error" />
           <div className="job-summary">
             <strong>
-              {state.kind === "open" ? t("job.openFailed", { name: state.destination ?? "" }) : t("job.failed")}
+              {state.kind === "open"
+                ? t("job.openFailed", { name: state.destination ?? "" })
+                : state.kind === "create"
+                  ? t("job.createFailed")
+                  : t("job.failed")}
             </strong>
             <p>{errorMessage(t, state.error, format.size)}</p>
           </div>
@@ -93,7 +118,7 @@ export function JobPanel({ jobs }: { jobs: Jobs }) {
     case "cancelled":
       return (
         <section className="job job-end" role="status">
-          <p className="job-summary">{t("job.cancelled")}</p>
+          <p className="job-summary">{t(state.kind === "create" ? "job.createCancelled" : "job.cancelled")}</p>
           <button type="button" onClick={dismiss}>
             {t("job.close")}
           </button>

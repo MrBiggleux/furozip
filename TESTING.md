@@ -218,6 +218,58 @@ cp /bin/ls Projet/code/ls && cp ~/Repositories/furozip/src/App.tsx Projet/code/
 - [ ] Dark theme and English: the panels follow. « Réduire les animations »: panels fade in
       instead of sliding.
 
+## Step 7: creating archives (macOS)
+
+A folder with accented names, Finder litter and a link:
+
+```bash
+mkdir -p ~/Desktop/fz7/Vacances/Été && cd ~/Desktop/fz7
+printf 'crème brûlée\n' > Vacances/Été/recette.txt
+cp /System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericFolderIcon.icns Vacances/
+mkfile -n 200m Vacances/gros.bin
+touch Vacances/.DS_Store && mkdir -p Vacances/__MACOSX && touch Vacances/__MACOSX/._gros.bin
+ln -s Été/recette.txt Vacances/lien.txt
+printf 'un\n' > Note.txt
+```
+
+- [ ] Fichier › Nouvelle archive… (⌘N): the panel lets you choose files **and** folders.
+      Choose `Vacances`: the form opens, named « Vacances », to be saved in « fz7 », ZIP.
+      The name is selected; typing replaces it.
+- [ ] The toolbar button and the welcome screen's « Créer une archive… » open the same panel.
+- [ ] Each format adds its extension next to the name; TAR greys out « Compression ».
+- [ ] Create a ZIP: a card shows the progress and the file being added (a name, never a
+      path), then « « Vacances.zip » créée » with its size. « Afficher dans le Finder »
+      selects it; « Ouvrir » opens it in Furozip: no `.DS_Store`, no `__MACOSX`, `Été`
+      and `recette.txt` spelled right, `lien.txt` a link.
+- [ ] Create again: « Vacances 2.zip », the first one untouched.
+- [ ] Untick « Exclure les fichiers macOS »: `.DS_Store` and `__MACOSX` are in the archive.
+- [ ] 7z with a password: two fields; « Créer » stays off until both match, « Les deux mots
+      de passe diffèrent » when they do not. « Masquer aussi les noms » is ticked. Opening
+      the result asks for the password before listing anything; « Chiffrement faible » is
+      not shown.
+- [ ] ZIP with a password: the warning that names stay visible; « café » refused with the
+      ASCII message. The result lists its names, extracting asks for the password.
+- [ ] TAR (any): « Protéger » is greyed out, « Passer en 7z » switches to 7z with the
+      fields open.
+- [ ] Cancel a 200 MB `.tar.xz` at maximum level halfway: « Création annulée », nothing
+      left in `fz7` (no `Vacances.tar.xz`, no hidden staging folder).
+- [ ] « Changer… »: a folder panel; the form shows the new folder's name, the archive lands
+      there.
+- [ ] Drag `Note.txt` over the window: two zones, « Ouvrir » and « Compresser dans une
+      nouvelle archive », the one under the pointer lights up. Drop right: the form. Drop
+      left: Furozip tries to open it (and says it is not an archive).
+- [ ] Drag `Vacances` or two files: one zone, « Compresser… ». Drop: the form lists them.
+- [ ] Choose `Note.txt`, delete it in the Finder, then « Créer »: « Ces éléments n’ont pas
+      pu être lus : Note.txt. Aucune archive n’a été écrite. », the form stays open.
+- [ ] `chmod 000 Vacances/Été/recette.txt`, create: the job fails naming `recette.txt`; no
+      archive is left. (`chmod 644` afterwards.)
+- [ ] The whole form from the keyboard: Tab through it, ← → between formats, Space ticks,
+      Return creates, Escape closes.
+- [ ] Copy `Vacances.zip` and the 7z to a Windows PC: 7-Zip opens both, accented names
+      intact; the 7z asks for the password before showing names.
+- [ ] Dark theme and English; « Réduire les animations »: the form fades in, the password
+      fields appear without sliding.
+
 ## Acceptance criteria (V1)
 
 | Criterion | Where it is verified |
@@ -230,7 +282,9 @@ cp /bin/ls Projet/code/ls && cp ~/Repositories/furozip/src/App.tsx Projet/code/
 | No name visible before the password when hidden | core: `hidden_names_lock_then_unlock_with_retry`; app: step 6 checks above |
 | Retry possible without reopening | core: same test; UI: `archiveMachine.test.ts` (locked → unlocking → locked → open), `jobMachine.test.ts` (password dialog); app: step 6 checks above |
 | A wrong password is refused for every cipher | core: `content_passwords_are_checked_before_use` (ZipCrypto, ZIP AES, 7z), `encrypted_content_asks_for_the_password_before_writing` |
-| Accented names intact after create + extract | engine: `accented_names_round_trip_byte_for_byte`; app: step 7 |
+| Accented names intact after create + extract | engine: `accented_names_round_trip_byte_for_byte`; core: `every_format_round_trips_names_bytes_and_links` (NFC and NFD, all six formats); app: step 7 checks above, including 7-Zip on Windows |
+| Creation never overwrites, never leaves a partial archive | core: `never_lands_over_an_existing_file`, `cancelling_leaves_nothing`, `unreadable_sources_are_named_and_nothing_is_written`, `an_archive_saved_inside_its_source_does_not_contain_itself` |
+| Encrypted creation: AES-256, names hidden in 7z | core: `passwords_protect_content_and_names`; UI: `createForm.test.ts` (double entry, ASCII for ZIP, none for TAR) |
 | Temp folder empty after close and after a crash | core: `temp::tests`, `staging::tests`; app: step 3 and step 5 checks above |
 | Previews never write to disk | core: `inspector_details_and_previews` (bytes read from 7zz's stdout, text cut at 256 KiB, image refused over 32 MiB); app: step 6 bis checks above |
 | Everything else | added as the steps land |

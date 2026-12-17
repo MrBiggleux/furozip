@@ -12,9 +12,14 @@ export function Welcome() {
       <p>{t("welcome.body")}</p>
       <p className="welcome-hint">{t("welcome.hint")}</p>
       {inTauri && (
-        <button type="button" className="primary" onClick={() => void commands.pickArchive()}>
-          {t("welcome.open")}
-        </button>
+        <div className="welcome-actions">
+          <button type="button" className="primary" onClick={() => void commands.pickArchive()}>
+            {t("welcome.open")}
+          </button>
+          <button type="button" className="secondary" onClick={() => void commands.pickSources()}>
+            {t("welcome.create")}
+          </button>
+        </div>
       )}
     </section>
   );

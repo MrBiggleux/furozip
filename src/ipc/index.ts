@@ -6,6 +6,9 @@ import { useEffect, useRef } from "react";
 import type { About } from "./bindings/About";
 import type { ArchiveEvent } from "./bindings/ArchiveEvent";
 import type { ConflictChoice } from "./bindings/ConflictChoice";
+import type { CreateOffer } from "./bindings/CreateOffer";
+import type { CreateOptions } from "./bindings/CreateOptions";
+import type { DragHover } from "./bindings/DragHover";
 import type { ExtractTarget } from "./bindings/ExtractTarget";
 import type { Folder } from "./bindings/Folder";
 import type { Inspection } from "./bindings/Inspection";
@@ -22,6 +25,9 @@ export type {
   About,
   ArchiveEvent,
   ConflictChoice,
+  CreateOffer,
+  CreateOptions,
+  DragHover,
   ExtractTarget,
   Folder,
   Inspection,
@@ -41,6 +47,10 @@ export type { Conflict } from "./bindings/Conflict";
 export type { Contents } from "./bindings/Contents";
 export type { Crumb } from "./bindings/Crumb";
 export type { Details } from "./bindings/Details";
+export type { DropZone } from "./bindings/DropZone";
+export type { Format } from "./bindings/Format";
+export type { Level } from "./bindings/Level";
+export type { SourceItem } from "./bindings/SourceItem";
 export type { PreviewKind } from "./bindings/PreviewKind";
 export type { Summary } from "./bindings/Summary";
 export type { ItemInfo } from "./bindings/ItemInfo";
@@ -88,8 +98,21 @@ export const commands = {
   resolveConflict: (job: number, choice: ConflictChoice, applyToAll: boolean) =>
     invoke<void>("resolve_conflict", { job, choice, applyToAll }),
   cancelJob: (job: number) => invoke<void>("cancel_job", { job }),
-  /** Shows what a finished extraction wrote, selected in the Finder. */
+  /** Shows what a finished job wrote, selected in the Finder. */
   revealJob: (job: number) => invoke<void>("reveal_job", { job }),
+  /** Rust shows the panel to choose files and folders; the choice arrives as `create-request`. */
+  pickSources: () => invoke<void>("pick_sources"),
+  /** The folder panel for an offer. The new folder's name, or `null` if cancelled. */
+  changeCreateFolder: (offer: number) => invoke<string | null>("change_create_folder", { offer }),
+  /**
+   * Writes the offered files into a new archive, reporting on `events`.
+   * Rejects before starting when the form cannot work (name, password, source
+   * gone). `false`: the offer was replaced, or another job runs.
+   */
+  createArchive: (offer: number, options: CreateOptions, password: string | null, events: Channel<JobEvent>) =>
+    invoke<boolean>("create_archive", { offer, options, password, events }),
+  /** Opens the archive a finished creation wrote. */
+  openJob: (job: number) => invoke<void>("open_job", { job }),
 };
 
 /** Events Rust emits, with their payloads. */
@@ -97,8 +120,10 @@ interface Events {
   menu: MenuAction;
   preferences: Preferences;
   archive: ArchiveEvent;
-  /** Files are being dragged over the window. */
-  "drag-hover": boolean;
+  /** Files are being dragged over the window: which zone is under the pointer. */
+  "drag-hover": DragHover;
+  /** Files and folders to compress: open the creation form. */
+  "create-request": CreateOffer;
 }
 
 /**

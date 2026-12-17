@@ -961,6 +961,7 @@ name = "furozip"
 version = "0.1.0"
 dependencies = [
  "furozip-core",
+ "rfd",
  "serde",
  "serde_json",
  "sys-locale",

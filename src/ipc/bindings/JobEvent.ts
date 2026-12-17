@@ -2,4 +2,4 @@
 import type { AppError } from "./AppError";
 import type { Conflict } from "./Conflict";
 
-export type JobEvent = { "kind": "started", job: number, destination: string, } | { "kind": "progress", percent: number, current: string | null, } | { "kind": "conflict", conflict: Conflict, } | { "kind": "done", written: number, skipped: number, } | { "kind": "failed", error: AppError, } | { "kind": "cancelled" };
+export type JobEvent = { "kind": "started", job: number, destination: string, } | { "kind": "progress", percent: number, current: string | null, } | { "kind": "conflict", conflict: Conflict, } | { "kind": "done", written: number, skipped: number, } | { "kind": "created", name: string, size: number, } | { "kind": "failed", error: AppError, } | { "kind": "cancelled" };

@@ -22,6 +22,8 @@ export function errorMessage(t: Translate, error: AppError, size: (bytes: number
       return t("error.passwordRequired");
     case "invalidPassword":
       return t("error.invalidPassword");
+    case "sourcesUnreadable":
+      return t("error.sourcesUnreadable", { names: error.names.join(", ") });
     case "cancelled":
       return t("error.cancelled");
     case "engine":

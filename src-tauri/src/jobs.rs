@@ -1,4 +1,5 @@
-//! Long jobs: extracting, and opening an entry in its default app.
+//! Long jobs: extracting, opening an entry in its default app, creating an
+//! archive.
 //!
 //! One job at a time. Each one reports to the UI through its own
 //! `Channel<JobEvent>`: progress, conflicts to answer, then how it ended. The UI
@@ -12,8 +13,10 @@ use std::sync::Mutex;
 
 use furozip_core::AppError;
 use furozip_core::archive::Archive;
+use furozip_core::create;
 use furozip_core::engine::{CancellationToken, Progress};
 use furozip_core::extract::{self, Conflict, Reporter, Request, Resolution, Selection};
+use furozip_core::secret::Password;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime};
@@ -21,6 +24,7 @@ use tauri_plugin_dialog::DialogExt;
 use tokio::sync::oneshot;
 use ts_rs::TS;
 
+use crate::create::CreateOptions;
 use crate::locales;
 use crate::session::{Target, ViewId};
 use crate::state::AppState;
@@ -35,7 +39,8 @@ pub type JobId = u64;
     rename_all_fields = "camelCase"
 )]
 pub enum JobEvent {
-    /// The job runs. `destination`: the folder chosen, or the entry being opened.
+    /// The job runs. `destination`: the folder chosen, the entry being opened,
+    /// or the archive being created.
     Started {
         job: JobId,
         destination: String,
@@ -51,6 +56,12 @@ pub enum JobEvent {
     Done {
         written: u32,
         skipped: u32,
+    },
+    /// The archive is written. `name`: its file name, which may differ from
+    /// the one asked for (" 2" added rather than replace a file).
+    Created {
+        name: String,
+        size: u64,
     },
     Failed {
         error: AppError,
@@ -98,8 +109,16 @@ pub struct Jobs {
 struct Inner {
     next: JobId,
     running: Option<Running>,
-    /// The last finished extraction and its top-level items.
-    finished: Option<(JobId, Vec<PathBuf>)>,
+    /// The last finished job's results, to reveal or open on request.
+    finished: Option<Finished>,
+}
+
+struct Finished {
+    job: JobId,
+    /// Extracted top-level items, or the archive created.
+    paths: Vec<PathBuf>,
+    /// An archive was created: it can be opened.
+    created: bool,
 }
 
 impl Jobs {
@@ -128,13 +147,17 @@ impl Jobs {
         Some((id, cancel))
     }
 
-    fn end(&self, id: JobId, reveal: Option<Vec<PathBuf>>) {
+    fn end(&self, id: JobId, finished: Option<(Vec<PathBuf>, bool)>) {
         let mut inner = self.lock();
         if inner.running.as_ref().is_some_and(|r| r.id == id) {
             inner.running = None;
         }
-        if let Some(paths) = reveal {
-            inner.finished = Some((id, paths));
+        if let Some((paths, created)) = finished {
+            inner.finished = Some(Finished {
+                job: id,
+                paths,
+                created,
+            });
         }
     }
 
@@ -181,8 +204,17 @@ impl Jobs {
         self.lock()
             .finished
             .as_ref()
-            .filter(|(job, _)| *job == id)
-            .map(|(_, paths)| paths.clone())
+            .filter(|f| f.job == id)
+            .map(|f| f.paths.clone())
+    }
+
+    /// The archive a finished creation wrote.
+    pub fn created(&self, id: JobId) -> Option<PathBuf> {
+        self.lock()
+            .finished
+            .as_ref()
+            .filter(|f| f.job == id && f.created)
+            .and_then(|f| f.paths.first().cloned())
     }
 }
 
@@ -296,7 +328,7 @@ pub fn start<R: Runtime>(
                     written: done.written,
                     skipped: done.skipped,
                 },
-                (kind == JobKind::Extract).then_some(done.top_level),
+                (kind == JobKind::Extract).then_some((done.top_level, false)),
             ),
             Err(AppError::Cancelled) => (JobEvent::Cancelled, None),
             Err(error) => (JobEvent::Failed { error }, None),
@@ -307,6 +339,87 @@ pub fn start<R: Runtime>(
             destination.display()
         );
         state.jobs.end(job, reveal);
+        let _ = events.send(event);
+    });
+    true
+}
+
+/// What `start_create` writes.
+pub struct CreateJob {
+    pub sources: Vec<PathBuf>,
+    pub folder: PathBuf,
+    pub options: CreateOptions,
+    pub password: Option<Password>,
+}
+
+impl CreateJob {
+    pub fn request(&self) -> create::Request<'_> {
+        create::Request {
+            sources: &self.sources,
+            folder: &self.folder,
+            name: &self.options.name,
+            format: self.options.format,
+            level: self.options.level,
+            password: self.password.as_ref(),
+            hide_names: self.options.hide_names,
+            exclude_mac: self.options.exclude_mac,
+        }
+    }
+}
+
+/// Starts creating an archive in the background. `false`: another job runs.
+/// The password is wiped when the job ends.
+pub fn start_create<R: Runtime>(
+    app: &AppHandle<R>,
+    events: Channel<JobEvent>,
+    work: CreateJob,
+) -> bool {
+    let state = app.state::<AppState>();
+    let Some((job, cancel)) = state.jobs.begin() else {
+        return false;
+    };
+    let _ = events.send(JobEvent::Started {
+        job,
+        destination: format!("{}.{}", work.options.name, work.options.format.extension()),
+    });
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        let progress_events = events.clone();
+        let mut progress = move |p: Progress| {
+            let _ = progress_events.send(JobEvent::Progress {
+                percent: p.percent,
+                current: p.current,
+            });
+        };
+        let result = match state.engine() {
+            Ok(engine) => {
+                create::create(
+                    &engine,
+                    &work.request(),
+                    &state.journal,
+                    &mut progress,
+                    &cancel,
+                )
+                .await
+            }
+            Err(e) => Err(AppError::io("private folder", e)),
+        };
+        drop(work);
+        let (event, finished) = match result {
+            Ok(created) => (
+                JobEvent::Created {
+                    name: crate::create::shown(&created.path),
+                    size: created.size,
+                },
+                Some((vec![created.path], true)),
+            ),
+            Err(AppError::Cancelled) => (JobEvent::Cancelled, None),
+            Err(error) => (JobEvent::Failed { error }, None),
+        };
+        #[cfg(debug_assertions)]
+        eprintln!("[furozip] job {job} create: {event:?}");
+        state.jobs.end(job, finished);
         let _ = events.send(event);
     });
     true

@@ -1112,6 +1112,20 @@ button.tool-label {
   user-select: text;
 }
 
+/* three actions: they go on a second line, under the name */
+.job-created {
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+
+.job-created .job-summary {
+  flex-basis: calc(100% - 28px);
+}
+
+.job-created .job-summary + button {
+  margin-inline-start: auto;
+}
+
 .job-summary p {
   margin: 2px 0 0;
   color: var(--muted);
@@ -1398,5 +1412,390 @@ button.tool-label {
 @media (prefers-reduced-motion: reduce) {
   .password-dialog[open] {
     animation-name: fade;
+  }
+}
+
+/* ---------- Drop zones ---------- */
+
+.drop-zone {
+  position: relative;
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  justify-self: stretch;
+}
+
+/* one zone fills the window: the window's own dashed frame is enough */
+.drop:not(.drop-split) .drop-zone {
+  position: absolute;
+  inset: 0;
+}
+
+.drop-split {
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 12px;
+}
+
+.drop-split::before {
+  content: none;
+}
+
+.drop-split .drop-zone {
+  border: 2px dashed var(--border);
+  border-radius: var(--radius);
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    transform 0.2s var(--ease-out);
+}
+
+.drop-split .drop-zone .drop-card {
+  color: var(--muted);
+  transition: color 0.15s ease;
+}
+
+.drop-split .drop-zone-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  transform: scale(1.01);
+}
+
+.drop-split .drop-zone-active .drop-card {
+  color: var(--accent);
+}
+
+/* ---------- Creating ---------- */
+
+.welcome-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-top: 14px;
+}
+
+.welcome-actions button.primary {
+  margin-top: 0;
+}
+
+.welcome-actions button {
+  padding: 6px 16px;
+}
+
+.create-dialog {
+  width: min(520px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  padding: 20px 22px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  /* pinned at the top, like a sheet: growing never moves what is under the pointer */
+  margin-block-start: max(24px, 10vh);
+}
+
+.create-dialog::backdrop {
+  background: var(--backdrop);
+}
+
+.create-dialog[open] {
+  animation: pop 0.24s var(--ease-out);
+}
+
+.create-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.create-head h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.create-badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.create-items {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 0;
+  min-width: 0;
+  color: var(--muted);
+}
+
+.create-head > div {
+  min-width: 0;
+}
+
+.create-summary {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.create-count {
+  flex: none;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.create-count::after {
+  content: " ·";
+  color: var(--muted);
+}
+
+.create-item-icon {
+  flex: none;
+  color: var(--folder);
+}
+
+.create-grid {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 10px 12px;
+}
+
+.create-grid > label:not(.create-check),
+.create-grid > span,
+.create-secret > label:not(.create-check) {
+  justify-self: end;
+  color: var(--muted);
+}
+
+.create-wide {
+  grid-column: 2;
+}
+
+.create-grid input[type="text"],
+.create-grid input[type="password"],
+.create-grid select {
+  width: 100%;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  user-select: text;
+}
+
+.create-grid select {
+  width: auto;
+  justify-self: start;
+}
+
+.create-grid select:disabled {
+  opacity: 0.45;
+}
+
+.create-grid input:focus-visible,
+.create-grid select:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-color: var(--accent);
+}
+
+.create-grid input[aria-invalid="true"] {
+  border-color: var(--warning);
+}
+
+.create-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.create-ext {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.create-folder {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.create-folder-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.create-folder button {
+  padding: 3px 10px;
+}
+
+/* the format picker: native radios, drawn as one segmented control */
+.create-formats {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  justify-self: start;
+}
+
+.segment {
+  position: relative;
+}
+
+.segment input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segment span {
+  display: block;
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.segment:has(input:checked) span {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.14);
+}
+
+.segment:has(input:focus-visible) span {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.create-hint,
+.create-note {
+  margin: -4px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.create-note {
+  margin: 0;
+  padding: 6px 9px;
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--warning-bg);
+}
+
+.create-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.create-check input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.create-check:has(input:disabled) {
+  opacity: 0.5;
+}
+
+/* the password fields slide in when protection is turned on */
+.create-secret {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  gap: 10px 12px;
+  animation: reveal 0.22s var(--ease-out);
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+button.link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.create-message {
+  min-height: 1.4em;
+  margin: 14px 0 0;
+  font-size: 12px;
+  color: var(--warning);
+}
+
+.create-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.create-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.create-actions button.primary {
+  margin-top: 0;
+}
+
+.create-dialog form > .create-hint {
+  margin: 8px 0 0;
+  text-align: end;
+}
+
+.job-size {
+  margin-inline-start: 8px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .create-dialog[open] {
+    animation-name: fade;
+  }
+
+  .create-secret {
+    animation: none;
+  }
+
+  .drop-split .drop-zone {
+    transition: none;
+  }
+
+  .drop-split .drop-zone-active {
+    transform: none;
   }
 }

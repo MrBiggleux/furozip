@@ -32,6 +32,20 @@ describe("jobReducer", () => {
     expect(jobReducer(s, { type: "dismiss" })).toEqual({ status: "idle", run: 1 });
   });
 
+  it("follows a creation to the archive written", () => {
+    const s = play(
+      { type: "start", run: 1, kind: "create" },
+      event(1, { kind: "started", job: 4, destination: "Photos.zip" }),
+      event(1, { kind: "progress", percent: 60, current: "été.jpg" }),
+      event(1, { kind: "created", name: "Photos 2.zip", size: 1234 }),
+    );
+    expect(s).toEqual({ status: "created", run: 1, kind: "create", job: 4, name: "Photos 2.zip", size: 1234 });
+    expect(isBusy(s)).toBe(false);
+    // a creation refused before it started (the form shows why): nothing on screen
+    const refused = play({ type: "start", run: 2, kind: "create" }, { type: "settled", run: 2, started: false });
+    expect(refused).toEqual({ status: "idle", run: 2 });
+  });
+
   it("goes back to idle when the folder panel is cancelled", () => {
     const s = play({ type: "start", run: 1, kind: "extract" }, { type: "settled", run: 1, started: false });
     expect(s).toEqual({ status: "idle", run: 1 });

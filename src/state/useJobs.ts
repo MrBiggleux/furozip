@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
-import { Channel, type ConflictChoice, commands, type ExtractTarget, type JobEvent } from "../ipc";
+import {
+  type AppError,
+  Channel,
+  type ConflictChoice,
+  type CreateOptions,
+  commands,
+  type ExtractTarget,
+  type JobEvent,
+} from "../ipc";
 import { asAppError } from "../ipc/errors";
 import { initialJobState, isBusy, type JobRequest, type JobState, jobReducer } from "./jobMachine";
 
@@ -8,6 +16,11 @@ export interface Jobs {
   busy: boolean;
   extract: (session: number, target: ExtractTarget) => void;
   open: (session: number, view: number, index: number) => void;
+  /**
+   * Creates an archive from a `create-request` offer. Resolves with the error
+   * when Rust refuses it before starting (the form shows it), else `null`.
+   */
+  create: (offer: number, options: CreateOptions, password: string | null) => Promise<AppError | null>;
   /** Answers the password dialog: checked by Rust, then the request starts again. */
   unlock: (password: string) => void;
   /** Closes the password dialog without extracting. */
@@ -15,17 +28,21 @@ export interface Jobs {
   answer: (choice: ConflictChoice, applyToAll: boolean) => void;
   cancel: () => void;
   reveal: () => void;
+  /** Opens the archive just created. */
+  openCreated: () => void;
   dismiss: () => void;
 }
 
 const ignore = () => {};
 
-function call(request: JobRequest, events: Channel<JobEvent>): Promise<boolean> {
+function call(request: JobRequest, events: Channel<JobEvent>, password: string | null): Promise<boolean> {
   switch (request.kind) {
     case "extract":
       return commands.extract(request.session, request.target, events);
     case "open":
       return commands.openEntry(request.session, request.view, request.index, events);
+    case "create":
+      return commands.createArchive(request.offer, request.options, password, events);
     default: {
       const unhandled: never = request;
       return unhandled;
@@ -52,7 +69,7 @@ export function useJobs(): Jobs {
   );
 
   // No busy check here: retrying after a password starts from the `password` state.
-  const launch = (request: JobRequest) => {
+  const launch = (request: JobRequest, password: string | null = null): Promise<AppError | null> => {
     runs.current += 1;
     const run = runs.current;
     if (channel.current) channel.current.onmessage = ignore;
@@ -60,12 +77,21 @@ export function useJobs(): Jobs {
     const events = new Channel<JobEvent>((event) => dispatch({ type: "event", run, event }));
     channel.current = events;
     dispatch({ type: "start", run, kind: request.kind });
-    call(request, events).then(
-      (started) => dispatch({ type: "settled", run, started }),
+    return call(request, events, password).then(
+      (started) => {
+        dispatch({ type: "settled", run, started });
+        return null;
+      },
       (reason: unknown) => {
         const error = asAppError(reason);
+        if (request.kind === "create") {
+          // refused before it started: the form is still open and says why
+          dispatch({ type: "settled", run, started: false });
+          return error;
+        }
         if (error.kind === "passwordRequired") dispatch({ type: "needsPassword", run, request });
         else dispatch({ type: "event", run, event: { kind: "failed", error } });
+        return null;
       },
     );
   };
@@ -78,17 +104,19 @@ export function useJobs(): Jobs {
     state,
     busy: isBusy(state),
     extract: (session, target) => {
-      if (!isBusy(state)) launch({ kind: "extract", session, target });
+      if (!isBusy(state)) void launch({ kind: "extract", session, target });
     },
     open: (session, view, index) => {
-      if (!isBusy(state)) launch({ kind: "open", session, view, index });
+      if (!isBusy(state)) void launch({ kind: "open", session, view, index });
     },
+    create: (offer, options, password) =>
+      isBusy(state) ? Promise.resolve(null) : launch({ kind: "create", offer, options }, password),
     unlock: (password) => {
       if (state.status !== "password" || state.checking) return;
       const { request } = state;
       dispatch({ type: "checkPassword" });
       commands.unlock(request.session, password).then(
-        () => launch(request),
+        () => void launch(request),
         (reason: unknown) => dispatch({ type: "passwordRejected", error: asAppError(reason) }),
       );
     },
@@ -103,6 +131,11 @@ export function useJobs(): Jobs {
     },
     reveal: () => {
       if (job !== null) void commands.revealJob(job);
+    },
+    openCreated: () => {
+      if (state.status !== "created") return;
+      void commands.openJob(state.job);
+      dispatch({ type: "dismiss" });
     },
     dismiss,
   };
