@@ -55,6 +55,12 @@ signed ad hoc (linker-signed, no team). Results in docs/engine.md.
       `kill -9` of the app.
 - [ ] Web Inspector (right click › Inspect Element in dev): no CSP error in the console.
 
+Last run: 2026-12-17, Apple Silicon, macOS, Node 26, Rust 1.100: window and welcome
+text, appearance and language (system and overridden), both kept after a relaunch,
+About with both licenses, no console error: OK. Icon: the knot did not stand out and
+the drawing sat low; redrawn (knot outlined and lighter, content centred).
+Not reported yet: keyboard use of About, Reduce motion, the private folder checks.
+
 ## Acceptance criteria (V1)
 
 | Criterion | Where it is verified |
