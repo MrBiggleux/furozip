@@ -3,7 +3,10 @@
 A desktop archive explorer for macOS, in the spirit of 7-Zip. The name comes
 from the *furoshiki*, the Japanese wrapping cloth.
 
-> Work in progress. Step 11: details, list, compact and grid views, with image thumbnails.
+Open, browse, preview and extract ZIP, 7z, RAR, TAR and many other formats;
+create ZIP, 7z and TAR archives, encrypted with AES-256 if you wish. For Macs
+with Apple silicon, macOS 14 or later: download the disk image from the
+[releases](https://github.com/MrBiggleux/furozip/releases).
 
 ## Principles
 

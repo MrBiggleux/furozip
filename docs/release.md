@@ -9,19 +9,21 @@ A release is a signed and notarized disk image for Macs with Apple silicon
 1. Checks that every secret below is set, and that the tag matches the version
    in `Cargo.toml` and `package.json` (`v0.1.0`, or `v0.1.0-<anything>` for a
    pre-release).
-2. Fetches the pinned `7zz` with `scripts/fetch-7zz.sh`, which checks its SHA-256
+2. Asks Apple's notary service to list past submissions with the API key, so
+   a wrong key fails in seconds rather than after the build.
+3. Fetches the pinned `7zz` with `scripts/fetch-7zz.sh`, which checks its SHA-256
    against `sidecar/7zz.toml`.
-3. Runs the tests: `npm run typecheck`, `npm test`, `cargo test --workspace --locked`.
-4. `npx tauri build`: Tauri imports the certificate into a temporary keychain,
+4. Runs the tests: `npm run typecheck`, `npm test`, `cargo test --workspace --locked`.
+5. `npx tauri build`: Tauri imports the certificate into a temporary keychain,
    signs `Contents/MacOS/7zz` then the app with the hardened runtime
    (`bundle.macOS.hardenedRuntime`), sends the app to Apple's notary service,
    staples the ticket to it, then builds and signs the disk image.
-5. Notarizes and staples the disk image itself, which Tauri does not do.
-6. Verifies, and fails the release if any check fails: strict `codesign`
+6. Notarizes and staples the disk image itself, which Tauri does not do.
+7. Verifies, and fails the release if any check fails: strict `codesign`
    verification of the app; the runtime flag, a secure timestamp and the same
    team on `furozip` and `7zz`; stapled tickets on the app and the disk image;
    `spctl` accepts both; the re-signed `7zz` still runs.
-7. Drafts a GitHub release with the disk image and `SHA256SUMS.txt`. Nothing is
+8. Drafts a GitHub release with the disk image and `SHA256SUMS.txt`. Nothing is
    public until someone presses « Publish release ».
 
 No entitlements are needed: Furozip loads no plug-ins, its web content runs in

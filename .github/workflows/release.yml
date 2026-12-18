@@ -71,6 +71,31 @@ jobs:
           esac
           echo "VERSION=$version" >> "$GITHUB_ENV"
 
+      - name: App Store Connect key
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          dir="$RUNNER_TEMP/private_keys"
+          mkdir -p "$dir" && chmod 700 "$dir"
+          key="$dir/AuthKey_$APPLE_API_KEY.p8"
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$key"
+          chmod 600 "$key"
+          echo "APPLE_API_KEY_PATH=$key" >> "$GITHUB_ENV"
+
+      # Apple refuses a wrong key ID, issuer or key file with a 401: find out
+      # now, not after the build. Lists past submissions, prints nothing.
+      - name: Check the notarization key
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          if ! xcrun notarytool history --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" \
+               --issuer "$APPLE_API_ISSUER" --output-format json > /dev/null; then
+            echo "::error::Apple refused the notarization key: check APPLE_API_KEY, APPLE_API_ISSUER and APPLE_API_KEY_P8 (docs/release.md)"
+            exit 1
+          fi
+
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -93,18 +118,6 @@ jobs:
           npm run typecheck
           npm test
           cargo test --workspace --locked
-
-      - name: App Store Connect key
-        env:
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
-        run: |
-          dir="$RUNNER_TEMP/private_keys"
-          mkdir -p "$dir" && chmod 700 "$dir"
-          key="$dir/AuthKey_$APPLE_API_KEY.p8"
-          printf '%s\n' "$APPLE_API_KEY_P8" > "$key"
-          chmod 600 "$key"
-          echo "APPLE_API_KEY_PATH=$key" >> "$GITHUB_ENV"
 
       # Tauri imports the certificate into a temporary keychain, signs 7zz and
       # the app with the hardened runtime, notarizes the app and staples it,
