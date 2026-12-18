@@ -364,6 +364,24 @@ image must come from a browser:
       accepted all the same (the ticket is stapled).
 - [ ] Back on your account, delete the test account (Utilisateurs et groupes › « − »).
 
+## Step 10: toolbar and palettes (macOS)
+
+- [ ] Open an archive. The toolbar shows each command with its name: « Barre latérale »,
+      « Ouvrir », « Créer », « Tout extraire » (« Extraire la sélection » once a row is
+      selected), then the search field and « Inspecteur ». The icons share the palette's
+      colour; the names keep the text colour. The tooltips still give the shortcuts.
+- [ ] The path (« Projet.zip › docs ») and the « Chiffrement faible » badge sit on a second
+      row under the toolbar.
+- [ ] Hide the side bar and the inspector: their buttons lose their tinted background.
+- [ ] Narrow the window below about 760 px: only the icons remain, nothing overlaps;
+      VoiceOver still reads each name.
+- [ ] Présentation › Thème: Ai (indigo, the default), Sakura, Matcha, Kaki, Fuji, Sumi.
+      Each changes at once the accent (buttons, selection, folders, toolbar icons, focus
+      rings), the paper tint and the furoshiki's cloth (open a large archive to see it).
+      The check mark follows. Try each in Claire and Sombre: text stays readable, the
+      selected row with the list focused stays white on colour.
+- [ ] Quit and reopen: the theme is kept.
+
 ## Acceptance criteria (V1)
 
 | Criterion | Where it is verified |

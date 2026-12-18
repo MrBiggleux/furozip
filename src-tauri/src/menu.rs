@@ -1,5 +1,5 @@
 //! The native menu bar, in the chosen language. Rebuilt whenever the
-//! appearance or language changes, so check marks and texts stay right.
+//! appearance, palette or language changes, so check marks and texts stay right.
 
 use serde::Serialize;
 use tauri::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
@@ -7,7 +7,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 use ts_rs::TS;
 
 use crate::locales::{self, Locale};
-use crate::prefs::{Appearance, Choices};
+use crate::prefs::{Appearance, Choices, Palette};
 use crate::state::AppState;
 
 const ABOUT: &str = "about";
@@ -18,6 +18,7 @@ const EXTRACT_SELECTION: &str = "extractSelection";
 const SIDEBAR: &str = "sidebar";
 const INSPECTOR: &str = "inspector";
 const APPEARANCE: &str = "appearance.";
+const PALETTE: &str = "palette.";
 const LANGUAGE: &str = "language.";
 const SYSTEM_LANGUAGE: &str = "language.system";
 
@@ -128,6 +129,18 @@ pub fn build<R: Runtime>(
         ],
     )?;
 
+    let palette = Submenu::with_items(app, t("menu.palette"), true, &[])?;
+    for value in Palette::ALL {
+        palette.append(&CheckMenuItem::with_id(
+            app,
+            format!("{PALETTE}{}", value.id()),
+            t(palette_key(value)),
+            true,
+            choices.palette == value,
+            None::<&str>,
+        )?)?;
+    }
+
     let language = Submenu::with_items(
         app,
         t("menu.language"),
@@ -181,6 +194,7 @@ pub fn build<R: Runtime>(
             )?,
             &sep()?,
             &appearance,
+            &palette,
             &language,
             &sep()?,
             &PredefinedMenuItem::fullscreen(app, Some(t("menu.fullscreen")))?,
@@ -198,6 +212,17 @@ pub fn build<R: Runtime>(
     )?;
 
     Menu::with_items(app, &[&app_menu, &file, &edit, &view, &window])
+}
+
+fn palette_key(value: Palette) -> &'static str {
+    match value {
+        Palette::Ai => "menu.palette.ai",
+        Palette::Sakura => "menu.palette.sakura",
+        Palette::Matcha => "menu.palette.matcha",
+        Palette::Kaki => "menu.palette.kaki",
+        Palette::Fuji => "menu.palette.fuji",
+        Palette::Sumi => "menu.palette.sumi",
+    }
 }
 
 fn appearance_id(value: Appearance) -> &'static str {
@@ -239,6 +264,8 @@ pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
             _ => Appearance::System,
         };
         state.update(|c| c.appearance = appearance)
+    } else if let Some(palette) = id.strip_prefix(PALETTE).and_then(Palette::from_id) {
+        state.update(|c| c.palette = palette)
     } else if id == SIDEBAR {
         state.update(|c| c.layout.sidebar = !c.layout.sidebar)
     } else if id == INSPECTOR {

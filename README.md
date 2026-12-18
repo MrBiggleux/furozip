@@ -3,7 +3,7 @@
 A desktop archive explorer for macOS, in the spirit of 7-Zip. The name comes
 from the *furoshiki*, the Japanese wrapping cloth.
 
-> Work in progress. Step 9 of the plan: signed and notarized releases.
+> Work in progress. Step 10: a labelled toolbar and colour themes.
 
 ## Principles
 

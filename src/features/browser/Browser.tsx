@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { CompressIcon, ExtractIcon, LockIcon, OpenIcon, PanelIcon, WarningIcon } from "../../components/Icons";
 import { useDebounced } from "../../hooks/useDebounced";
 import { useT } from "../../i18n";
@@ -130,7 +130,7 @@ export function Browser({ session, summary, jobs, layout }: Props) {
   });
 
   // the toolbar button: what is selected, or everything (as in 7-Zip)
-  const extractLabel = selected > 0 ? t("toolbar.extractSelection") : t("toolbar.extractAll");
+  const extractHint = selected > 0 ? t("toolbar.extractSelection") : t("toolbar.extractAll");
   const label = formatLabel(summary.format, summary.name);
 
   // The side columns grow up to their width; the list keeps at least 280 px
@@ -144,45 +144,43 @@ export function Browser({ session, summary, jobs, layout }: Props) {
   return (
     <div className="browser">
       <header className="toolbar">
-        <button
-          type="button"
-          className="tool"
-          title={t("toolbar.sidebar")}
-          aria-label={t("toolbar.sidebar")}
-          aria-pressed={layout.sidebar}
+        <Tool
+          icon={<PanelIcon side="left" />}
+          label={t("tool.sidebar")}
+          hint={t("toolbar.sidebar")}
+          pressed={layout.sidebar}
           onClick={() => saveLayout({ sidebar: !layout.sidebar })}
-        >
-          <PanelIcon side="left" />
-        </button>
-        <button
-          type="button"
-          className="tool"
-          title={t("toolbar.open")}
-          aria-label={t("toolbar.open")}
+        />
+        <Tool
+          icon={<OpenIcon />}
+          label={t("tool.open")}
+          hint={t("toolbar.open")}
           onClick={() => void commands.pickArchive()}
-        >
-          <OpenIcon />
-        </button>
-        <button
-          type="button"
-          className="tool"
-          title={t("toolbar.create")}
-          aria-label={t("toolbar.create")}
+        />
+        <Tool
+          icon={<CompressIcon />}
+          label={t("tool.create")}
+          hint={t("toolbar.create")}
           onClick={() => void commands.pickSources()}
-        >
-          <CompressIcon />
-        </button>
-        <button
-          type="button"
-          className="tool tool-label"
-          title={extractLabel}
-          aria-label={extractLabel}
+        />
+        <Tool
+          icon={<ExtractIcon />}
+          label={selected > 0 ? t("tool.extractSelection") : t("tool.extractAll")}
+          hint={extractHint}
           disabled={!canExtract}
           onClick={() => extract(selected > 0 ? "selection" : "all")}
-        >
-          <ExtractIcon />
-          <span aria-hidden="true">{t("toolbar.extract")}</span>
-        </button>
+        />
+        <span className="toolbar-space" />
+        <SearchField ref={searchField} value={search} onChange={setSearch} />
+        <Tool
+          icon={<PanelIcon side="right" />}
+          label={t("tool.inspector")}
+          hint={t("toolbar.inspector")}
+          pressed={layout.inspector}
+          onClick={() => saveLayout({ inspector: !layout.inspector })}
+        />
+      </header>
+      <div className="pathbar">
         <Breadcrumb crumbs={view?.breadcrumb ?? []} onGo={go} />
         {weak && (
           <span className="badge badge-weak" title={t("browser.weakHint")}>
@@ -191,18 +189,7 @@ export function Browser({ session, summary, jobs, layout }: Props) {
             <span className="visually-hidden">{t("browser.weakHint")}</span>
           </span>
         )}
-        <SearchField ref={searchField} value={search} onChange={setSearch} />
-        <button
-          type="button"
-          className="tool"
-          title={t("toolbar.inspector")}
-          aria-label={t("toolbar.inspector")}
-          aria-pressed={layout.inspector}
-          onClick={() => saveLayout({ inspector: !layout.inspector })}
-        >
-          <PanelIcon side="right" />
-        </button>
-      </header>
+      </div>
 
       {unsafe > 0 && (
         <div className="banner" role="status">
@@ -279,5 +266,44 @@ export function Browser({ session, summary, jobs, layout }: Props) {
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * A toolbar button: its icon in the palette's colour, then its name. The
+ * tooltip adds the keyboard shortcut. In a narrow window only the icon
+ * remains, and the name is still read out by VoiceOver.
+ */
+function Tool({
+  icon,
+  label,
+  hint,
+  pressed,
+  disabled = false,
+  onClick,
+}: {
+  icon: ReactNode;
+  label: string;
+  hint: string;
+  /** For a panel switch: shown or not. */
+  pressed?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className="tool"
+      title={hint}
+      aria-label={label}
+      aria-pressed={pressed}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <span className="tool-icon">{icon}</span>
+      <span className="tool-text" aria-hidden="true">
+        {label}
+      </span>
+    </button>
   );
 }

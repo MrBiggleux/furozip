@@ -60,6 +60,7 @@ impl AppState {
         let choices = self.choices();
         Preferences {
             appearance: choices.appearance,
+            palette: choices.palette,
             language: self.language().to_owned(),
             layout: choices.layout,
         }

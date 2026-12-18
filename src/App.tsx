@@ -31,6 +31,7 @@ const noDrag: DragHover = { active: false, canOpen: false, zone: "compress" };
 
 const browserPreferences: Preferences = {
   appearance: "system",
+  palette: "ai",
   language: navigator.language.toLowerCase().startsWith("fr") ? "fr" : "en",
   layout: { sidebar: true, inspector: true, sidebarWidth: 220, inspectorWidth: 300 },
 };
@@ -64,7 +65,7 @@ export function App() {
 }
 
 function Shell({ preferences }: { preferences: Preferences }) {
-  useTheme(preferences.appearance);
+  useTheme(preferences.appearance, preferences.palette);
   const [aboutOpen, setAboutOpen] = useState(false);
   useRustEvent("menu", (action) => {
     if (action === "about") setAboutOpen(true);

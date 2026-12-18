@@ -1,5 +1,6 @@
-/* Furozip: washi paper and indigo cloth. Colours live in variables; the theme is
-   chosen by `<html data-theme>`, set from the user's choice or the system's. */
+/* Furozip: washi paper and dyed cloth. Colours live in variables. `<html data-theme>`
+   picks light or dark (the user's choice or the system's), `<html data-palette>` the
+   dye: Ai (indigo, below), Sakura, Matcha, Kaki, Fuji or Sumi (after the dark theme). */
 
 :root {
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
@@ -20,8 +21,9 @@
   --shadow: 0 24px 60px rgb(42 30 16 / 0.22), 0 2px 8px rgb(42 30 16 / 0.12);
   --chrome: #f3eee6;
   --row-alt: rgb(31 36 48 / 0.025);
-  --row-hover: rgb(47 75 124 / 0.07);
-  --selection: rgb(47 75 124 / 0.16);
+  /* follow the palette's accent */
+  --row-hover: color-mix(in srgb, var(--accent) 7%, transparent);
+  --selection: color-mix(in srgb, var(--accent) 16%, transparent);
   --selection-focus: #2f4b7c;
   --selection-focus-text: #ffffff;
   --folder: #4a6dab;
@@ -40,6 +42,12 @@
   --type-disk: #687080;
   --type-font: #0d8585;
   --type-app: #3f4a5c;
+  /* the furoshiki's cloth */
+  --cloth-1: #3d5e9a;
+  --cloth-2: #22385f;
+  --cloth-ear: #5f82c2;
+  --cloth-knot: #3f609e;
+  --cloth-line: #14233f;
 }
 
 :root[data-theme="dark"] {
@@ -56,8 +64,8 @@
   --shadow: 0 24px 60px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.4);
   --chrome: #1e2026;
   --row-alt: rgb(236 238 242 / 0.025);
-  --row-hover: rgb(143 168 220 / 0.08);
-  --selection: rgb(143 168 220 / 0.18);
+  --row-hover: color-mix(in srgb, var(--accent) 8%, transparent);
+  --selection: color-mix(in srgb, var(--accent) 18%, transparent);
   --selection-focus: #4a6dab;
   --selection-focus-text: #ffffff;
   --folder: #8fa8dc;
@@ -76,6 +84,147 @@
   --type-disk: #aeb5c1;
   --type-font: #52cfcf;
   --type-app: #bcc6d6;
+}
+
+/* ---------- Palettes: Ai is the default above; each dye sets both themes ---------- */
+/* Sakura: cherry blossom */
+:root[data-palette="sakura"] {
+  --cloth-1: #d0698d;
+  --cloth-2: #8f2d50;
+  --cloth-ear: #e48aab;
+  --cloth-knot: #b44a70;
+  --cloth-line: #4a1326;
+  --bg: #fdf7f8;
+  --surface: #ffffff;
+  --chrome: #f7ebee;
+  --accent: #a8325a;
+  --accent-text: #ffffff;
+  --focus: #cc4a76;
+  --selection-focus: #a8325a;
+  --folder: #c45a7e;
+}
+
+:root[data-palette="sakura"][data-theme="dark"] {
+  --bg: #1c1719;
+  --surface: #2a2226;
+  --chrome: #231d20;
+  --accent: #f09ab8;
+  --accent-text: #1c1014;
+  --focus: #f5a9c4;
+  --selection-focus: #9c3d5e;
+  --folder: #f09ab8;
+}
+
+/* Matcha: green tea */
+:root[data-palette="matcha"] {
+  --cloth-1: #6c9a4f;
+  --cloth-2: #355a24;
+  --cloth-ear: #8cb86c;
+  --cloth-knot: #527e3b;
+  --cloth-line: #1b3010;
+  --bg: #f8f9f2;
+  --surface: #ffffff;
+  --chrome: #eef0e3;
+  --accent: #3d6a2c;
+  --accent-text: #ffffff;
+  --focus: #4c8737;
+  --selection-focus: #3d6a2c;
+  --folder: #5a8a44;
+}
+
+:root[data-palette="matcha"][data-theme="dark"] {
+  --bg: #161a15;
+  --surface: #242a22;
+  --chrome: #1d221b;
+  --accent: #a7c98a;
+  --accent-text: #121a0e;
+  --focus: #b5d99a;
+  --selection-focus: #4b7838;
+  --folder: #a7c98a;
+}
+
+/* Kaki: persimmon */
+:root[data-palette="kaki"] {
+  --cloth-1: #d9783a;
+  --cloth-2: #8f3f12;
+  --cloth-ear: #ec9a5f;
+  --cloth-knot: #b85a22;
+  --cloth-line: #4a1f06;
+  --bg: #fcf7f1;
+  --surface: #ffffff;
+  --chrome: #f5eadd;
+  --accent: #a54b16;
+  --accent-text: #ffffff;
+  --focus: #cc6626;
+  --selection-focus: #a54b16;
+  --folder: #c96a2e;
+}
+
+:root[data-palette="kaki"][data-theme="dark"] {
+  --bg: #1b1714;
+  --surface: #2a2420;
+  --chrome: #231e1a;
+  --accent: #f2a46b;
+  --accent-text: #1d120a;
+  --focus: #f7b583;
+  --selection-focus: #9c5226;
+  --folder: #f2a46b;
+}
+
+/* Fuji: wisteria */
+:root[data-palette="fuji"] {
+  --cloth-1: #8f72c0;
+  --cloth-2: #4f3778;
+  --cloth-ear: #ad93da;
+  --cloth-knot: #6f53a0;
+  --cloth-line: #2a1c42;
+  --bg: #faf8fc;
+  --surface: #ffffff;
+  --chrome: #efebf5;
+  --accent: #654891;
+  --accent-text: #ffffff;
+  --focus: #7a59b0;
+  --selection-focus: #654891;
+  --folder: #8466b0;
+}
+
+:root[data-palette="fuji"][data-theme="dark"] {
+  --bg: #18161c;
+  --surface: #27232d;
+  --chrome: #201d25;
+  --accent: #c3a8e6;
+  --accent-text: #17121e;
+  --focus: #cdb5f0;
+  --selection-focus: #6c5394;
+  --folder: #c3a8e6;
+}
+
+/* Sumi: ink */
+:root[data-palette="sumi"] {
+  --cloth-1: #5c616b;
+  --cloth-2: #2b2e34;
+  --cloth-ear: #7d828c;
+  --cloth-knot: #454950;
+  --cloth-line: #141518;
+  --bg: #f7f7f6;
+  --surface: #ffffff;
+  --chrome: #ebebe9;
+  --accent: #3a3d44;
+  --accent-text: #ffffff;
+  --focus: #5a6270;
+  --selection-focus: #3a3d44;
+  --folder: #5d626c;
+}
+
+:root[data-palette="sumi"][data-theme="dark"] {
+  --bg: #151617;
+  --surface: #232426;
+  --chrome: #1c1d1f;
+  --accent: #c9ccd3;
+  --accent-text: #151617;
+  --focus: #c9ccd3;
+  --selection-focus: #55585f;
+  --folder: #b4b8c0;
 }
 
 *,
@@ -396,26 +545,40 @@ button.primary {
   animation: fade 0.2s ease;
 }
 
+/* Two rows: the commands with their names, then where we are in the archive. */
 .toolbar {
+  flex: none;
+  container: toolbar / inline-size;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  padding: 0 10px;
+  background: var(--chrome);
+}
+
+.toolbar-space {
+  flex: 1;
+  min-width: 8px;
+}
+
+/* the icon in the palette's colour, the name in the text colour */
+button.tool {
   flex: none;
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 44px;
-  padding: 0 12px;
-  background: var(--chrome);
-  border-bottom: 1px solid var(--border);
-}
-
-button.tool {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 26px;
-  padding: 0;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
   background: transparent;
   color: var(--text);
-  border-radius: 6px;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+
+.tool-icon {
+  display: grid;
+  color: var(--accent);
 }
 
 button.tool:hover:not(:disabled) {
@@ -423,14 +586,33 @@ button.tool:hover:not(:disabled) {
 }
 
 button.tool[aria-pressed="true"] {
-  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
 }
 
-button.tool-label {
+button.tool[aria-pressed="true"]:hover {
+  background: color-mix(in srgb, var(--accent) 19%, transparent);
+}
+
+/* a narrow window keeps the icons; the tooltip and VoiceOver keep the names */
+@container toolbar (width < 760px) {
+  .tool-text {
+    display: none;
+  }
+
+  button.tool {
+    padding: 0 7px;
+  }
+}
+
+.pathbar {
+  flex: none;
   display: flex;
-  gap: 5px;
-  width: auto;
-  padding: 0 8px;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+  padding: 0 12px 4px;
+  background: var(--chrome);
+  border-bottom: 1px solid var(--border);
 }
 
 .breadcrumb {
@@ -492,6 +674,7 @@ button.tool-label {
   position: relative;
   flex: 0 1 220px;
   min-width: 120px;
+  margin-inline: 6px;
 }
 
 .search-icon {
@@ -1896,7 +2079,7 @@ button.link {
 
 .fz-flap {
   position: absolute;
-  background: linear-gradient(135deg, #3d5e9a, #22385f);
+  background: linear-gradient(135deg, var(--cloth-1), var(--cloth-2));
   transform: perspective(calc(var(--fz) * 8)) var(--flat);
   filter: brightness(1.3);
 }
@@ -1946,6 +2129,17 @@ button.link {
 }
 
 /* the knot ties the four corners in the middle */
+/* the cloth is dyed with the palette, the same in light and dark */
+.fz-knot-ears {
+  fill: var(--cloth-ear);
+  stroke: var(--cloth-line);
+}
+
+.fz-knot-core {
+  fill: var(--cloth-knot);
+  stroke: var(--cloth-line);
+}
+
 .fz-knot {
   position: absolute;
   left: calc(var(--fz) * 0.55);

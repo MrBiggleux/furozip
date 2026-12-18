@@ -1,4 +1,4 @@
-//! Appearance and language: chosen in the View menu, saved by Rust in the
+//! Appearance, palette and language: chosen in the View menu, saved by Rust in the
 //! app's config folder, sent to the UI as [`Preferences`].
 
 use std::io;
@@ -15,6 +15,54 @@ pub enum Appearance {
     System,
     Light,
     Dark,
+}
+
+/// The colours of the app, each in a light and a dark version. Named after
+/// traditional Japanese dyes, like the cloth the app is named after.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub enum Palette {
+    /// Indigo
+    #[default]
+    Ai,
+    /// Cherry blossom pink
+    Sakura,
+    /// Tea green
+    Matcha,
+    /// Persimmon orange
+    Kaki,
+    /// Wisteria violet
+    Fuji,
+    /// Ink grey
+    Sumi,
+}
+
+impl Palette {
+    pub const ALL: [Palette; 6] = [
+        Palette::Ai,
+        Palette::Sakura,
+        Palette::Matcha,
+        Palette::Kaki,
+        Palette::Fuji,
+        Palette::Sumi,
+    ];
+
+    /// The id used in menus, files and `<html data-palette>`.
+    pub fn id(self) -> &'static str {
+        match self {
+            Palette::Ai => "ai",
+            Palette::Sakura => "sakura",
+            Palette::Matcha => "matcha",
+            Palette::Kaki => "kaki",
+            Palette::Fuji => "fuji",
+            Palette::Sumi => "sumi",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.id() == id)
+    }
 }
 
 /// The side panels: shown or not (View menu, toolbar) and their widths
@@ -61,6 +109,7 @@ impl Layout {
 #[serde(rename_all = "camelCase", default)]
 pub struct Choices {
     pub appearance: Appearance,
+    pub palette: Palette,
     pub language: Option<String>,
     pub layout: Layout,
 }
@@ -91,6 +140,7 @@ impl Choices {
 #[serde(rename_all = "camelCase")]
 pub struct Preferences {
     pub appearance: Appearance,
+    pub palette: Palette,
     pub language: String,
     pub layout: Layout,
 }
@@ -164,6 +214,7 @@ mod tests {
         assert_eq!(Choices::load(&file), Choices::default());
         let choices = Choices {
             appearance: Appearance::Dark,
+            palette: Palette::Matcha,
             language: Some("fr".into()),
             layout: Layout {
                 sidebar: false,
@@ -178,8 +229,19 @@ mod tests {
         std::fs::write(&file, r#"{"appearance":"light"}"#).unwrap();
         let old = Choices::load(&file);
         assert_eq!(old.appearance, Appearance::Light);
+        assert_eq!(old.palette, Palette::Ai);
         assert_eq!(old.layout, Layout::default());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn palettes_have_distinct_ids_that_round_trip() {
+        for palette in Palette::ALL {
+            assert_eq!(Palette::from_id(palette.id()), Some(palette));
+            let json = serde_json::to_string(&palette).unwrap();
+            assert_eq!(json, format!("\"{}\"", palette.id()));
+        }
+        assert_eq!(Palette::from_id("plaid"), None);
     }
 
     #[test]

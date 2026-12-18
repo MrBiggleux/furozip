@@ -41,11 +41,11 @@ export function Furoshiki({ mode, size = 48, breathe = false, className }: Props
         <div key={side} className={`fz-flap fz-${side}`} />
       ))}
       <svg className="fz-knot" viewBox="340 240 344 290">
-        <g stroke="#14233F" strokeWidth="12" strokeLinejoin="round" fill="#5F82C2">
+        <g className="fz-knot-ears" strokeWidth="12" strokeLinejoin="round">
           <path d="M494 468 C416 446 344 360 352 250 C452 254 526 352 530 452 Z" />
           <path d="M530 468 C608 446 680 360 672 250 C572 254 498 352 494 452 Z" />
         </g>
-        <ellipse cx="512" cy="472" rx="58" ry="48" fill="#3F609E" stroke="#14233F" strokeWidth="12" />
+        <ellipse className="fz-knot-core" cx="512" cy="472" rx="58" ry="48" strokeWidth="12" />
         <ellipse cx="496" cy="458" rx="20" ry="12" fill="#FFFFFF" fillOpacity="0.3" />
       </svg>
     </div>
