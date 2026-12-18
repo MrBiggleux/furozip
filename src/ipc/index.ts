@@ -56,6 +56,7 @@ export type { Summary } from "./bindings/Summary";
 export type { ItemInfo } from "./bindings/ItemInfo";
 export type { RowKind } from "./bindings/RowKind";
 export type { SortKey } from "./bindings/SortKey";
+export type { ViewMode } from "./bindings/ViewMode";
 
 export const inTauri = isTauri();
 
@@ -95,6 +96,12 @@ export const commands = {
     invoke<Inspection | null>("inspect", { session, view, ranges }),
   /** Raw bytes of a previewable file: Rust answers with an ArrayBuffer, not JSON. */
   preview: (session: number, node: NodeId) => invoke<ArrayBuffer>("preview", { session, node }),
+  /**
+   * Raw bytes of an image for the grid view, up to 8 MiB. Rejects with
+   * `cancelled` once another view replaces this one.
+   */
+  thumbnail: (session: number, view: number, node: NodeId) =>
+    invoke<ArrayBuffer>("thumbnail", { session, view, node }),
   resolveConflict: (job: number, choice: ConflictChoice, applyToAll: boolean) =>
     invoke<void>("resolve_conflict", { job, choice, applyToAll }),
   cancelJob: (job: number) => invoke<void>("cancel_job", { job }),

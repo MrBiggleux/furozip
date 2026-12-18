@@ -60,7 +60,9 @@ pub fn set_layout<R: Runtime>(app: AppHandle<R>, layout: Layout) -> Result<(), A
         return Ok(());
     }
     // the View menu's check marks follow; a width alone needs no new menu
-    if (before.sidebar, before.inspector) != (layout.sidebar, layout.inspector) {
+    if (before.sidebar, before.inspector, before.mode)
+        != (layout.sidebar, layout.inspector, layout.mode)
+    {
         crate::apply_preferences(&app).map_err(|e| AppError::io("menu", e))?;
     }
     let _ = app.emit("preferences", state.preferences());
@@ -379,6 +381,37 @@ pub async fn preview(
     let bytes = target
         .archive
         .read_preview(
+            &engine,
+            node,
+            target.password.as_deref(),
+            Some(&target.cancel),
+        )
+        .await?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// The data of an image shown as a thumbnail in the grid view, as raw bytes:
+/// the web view scales it down. Read into memory, never written to disk;
+/// images over 8 MiB are refused. Another view cancels it: `Cancelled`.
+#[tauri::command]
+pub async fn thumbnail(
+    state: State<'_, AppState>,
+    session: SessionId,
+    view: ViewId,
+    node: NodeId,
+) -> Result<tauri::ipc::Response, AppError> {
+    let Some(target) = state.sessions.thumbnail(session, view) else {
+        return Err(AppError::Cancelled);
+    };
+    if target.archive.tree.get(node).is_none() {
+        return Err(AppError::io("thumbnail", "no such entry"));
+    }
+    let engine = state
+        .engine()
+        .map_err(|e| AppError::io("private folder", e))?;
+    let bytes = target
+        .archive
+        .read_thumbnail(
             &engine,
             node,
             target.password.as_deref(),

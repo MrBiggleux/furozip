@@ -7,7 +7,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 use ts_rs::TS;
 
 use crate::locales::{self, Locale};
-use crate::prefs::{Appearance, Choices, Palette};
+use crate::prefs::{Appearance, Choices, Palette, ViewMode};
 use crate::state::AppState;
 
 const ABOUT: &str = "about";
@@ -19,6 +19,7 @@ const SIDEBAR: &str = "sidebar";
 const INSPECTOR: &str = "inspector";
 const APPEARANCE: &str = "appearance.";
 const PALETTE: &str = "palette.";
+const MODE: &str = "mode.";
 const LANGUAGE: &str = "language.";
 const SYSTEM_LANGUAGE: &str = "language.system";
 
@@ -171,11 +172,27 @@ pub fn build<R: Runtime>(
         )?)?;
     }
 
+    let mode_item = |value: ViewMode, key, shortcut| {
+        CheckMenuItem::with_id(
+            app,
+            format!("{MODE}{}", value.id()),
+            t(key),
+            true,
+            choices.layout.mode == value,
+            Some(shortcut),
+        )
+    };
+
     let view = Submenu::with_items(
         app,
         t("menu.view"),
         true,
         &[
+            &mode_item(ViewMode::Details, "menu.mode.details", "CmdOrCtrl+1")?,
+            &mode_item(ViewMode::List, "menu.mode.list", "CmdOrCtrl+2")?,
+            &mode_item(ViewMode::Compact, "menu.mode.compact", "CmdOrCtrl+3")?,
+            &mode_item(ViewMode::Grid, "menu.mode.grid", "CmdOrCtrl+4")?,
+            &sep()?,
             &CheckMenuItem::with_id(
                 app,
                 SIDEBAR,
@@ -266,6 +283,8 @@ pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
         state.update(|c| c.appearance = appearance)
     } else if let Some(palette) = id.strip_prefix(PALETTE).and_then(Palette::from_id) {
         state.update(|c| c.palette = palette)
+    } else if let Some(mode) = id.strip_prefix(MODE).and_then(ViewMode::from_id) {
+        state.update(|c| c.layout.mode = mode)
     } else if id == SIDEBAR {
         state.update(|c| c.layout.sidebar = !c.layout.sidebar)
     } else if id == INSPECTOR {

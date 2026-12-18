@@ -169,3 +169,44 @@ export function CompressIcon(props: IconProps) {
     </Icon>
   );
 }
+
+/** The four view modes, for the switch under the toolbar. */
+export function ViewModeIcon({ mode, ...props }: IconProps & { mode: "details" | "list" | "compact" | "grid" }) {
+  const line = { stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round" as const };
+  switch (mode) {
+    case "details":
+      return (
+        <Icon {...props}>
+          <path d="M2 4h4.5M2 8h4.5M2 12h4.5M9 4h5M9 8h5M9 12h5" {...line} />
+        </Icon>
+      );
+    case "list":
+      return (
+        <Icon {...props}>
+          <circle cx="2.8" cy="4" r="1.1" fill="currentColor" />
+          <circle cx="2.8" cy="8" r="1.1" fill="currentColor" />
+          <circle cx="2.8" cy="12" r="1.1" fill="currentColor" />
+          <path d="M6 4h8M6 8h8M6 12h8" {...line} />
+        </Icon>
+      );
+    case "compact":
+      return (
+        <Icon {...props}>
+          <path d="M2 4h4M2 8h4M2 12h4M10 4h4M10 8h4M10 12h4" {...line} />
+        </Icon>
+      );
+    case "grid":
+      return (
+        <Icon {...props}>
+          <rect x="2" y="2" width="5" height="5" rx="1.2" fill="currentColor" />
+          <rect x="9" y="2" width="5" height="5" rx="1.2" fill="currentColor" />
+          <rect x="2" y="9" width="5" height="5" rx="1.2" fill="currentColor" />
+          <rect x="9" y="9" width="5" height="5" rx="1.2" fill="currentColor" />
+        </Icon>
+      );
+    default: {
+      const unhandled: never = mode;
+      return unhandled;
+    }
+  }
+}

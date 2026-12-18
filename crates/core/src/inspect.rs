@@ -18,6 +18,9 @@ use crate::tree::{NodeId, RowKind, Tree};
 pub const IMAGE_LIMIT: u64 = 32 * 1024 * 1024;
 /// Text previews show the start of the file, up to this many bytes.
 pub const TEXT_LIMIT: u64 = 256 * 1024;
+/// The grid view reads images up to this size for its thumbnails; larger
+/// ones keep their type icon.
+pub const THUMBNAIL_LIMIT: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[ts(export)]
@@ -265,14 +268,50 @@ impl Archive {
         password: Option<&Password>,
         cancel: Option<&CancellationToken>,
     ) -> Result<Vec<u8>> {
-        let limit = match preview_kind(self, id, password.is_some()) {
-            PreviewKind::Image { .. } => IMAGE_LIMIT,
-            PreviewKind::Text { .. } => TEXT_LIMIT,
+        let (limit, exact) = match preview_kind(self, id, password.is_some()) {
+            PreviewKind::Image { .. } => (IMAGE_LIMIT, true),
+            PreviewKind::Text { .. } => (TEXT_LIMIT, false),
             PreviewKind::Locked => return Err(AppError::PasswordRequired),
             PreviewKind::None | PreviewKind::TooLarge { .. } => {
                 return Err(AppError::io("preview", "not previewable"));
             }
         };
+        self.read_start(engine, id, password, cancel, limit, exact)
+            .await
+    }
+
+    /// The data of an image for a thumbnail, up to [`THUMBNAIL_LIMIT`].
+    /// Anything else, or a larger image, is refused without running 7zz.
+    pub async fn read_thumbnail(
+        &self,
+        engine: &Engine,
+        id: NodeId,
+        password: Option<&Password>,
+        cancel: Option<&CancellationToken>,
+    ) -> Result<Vec<u8>> {
+        match preview_kind(self, id, password.is_some()) {
+            PreviewKind::Image { .. } => {}
+            PreviewKind::Locked => return Err(AppError::PasswordRequired),
+            _ => return Err(AppError::io("thumbnail", "not an image")),
+        }
+        if self.tree.node(id).size.is_some_and(|s| s > THUMBNAIL_LIMIT) {
+            return Err(AppError::io("thumbnail", "too large"));
+        }
+        self.read_start(engine, id, password, cancel, THUMBNAIL_LIMIT, true)
+            .await
+    }
+
+    /// Up to `limit` bytes of a file, from 7zz's stdout. `exact`: more than
+    /// `limit` is an error (an image must be whole), else it is cut.
+    async fn read_start(
+        &self,
+        engine: &Engine,
+        id: NodeId,
+        password: Option<&Password>,
+        cancel: Option<&CancellationToken>,
+        limit: u64,
+        exact: bool,
+    ) -> Result<Vec<u8>> {
         let name = self.tree.raw_path(id);
         let below = [name.as_slice(), b"/"].concat();
         let include = engine.list_file([name.as_slice()])?;
@@ -310,7 +349,7 @@ impl Archive {
             Status::Failed(e) => return Err(e),
         };
         if data.len() as u64 > limit {
-            if limit == IMAGE_LIMIT {
+            if exact {
                 // the listing announced less: a damaged or deceptive entry
                 return Err(AppError::Unreadable {
                     detail: "larger than announced".into(),

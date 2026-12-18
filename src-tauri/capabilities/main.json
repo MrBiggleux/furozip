@@ -19,6 +19,7 @@
     "allow-folders",
     "allow-inspect",
     "allow-preview",
+    "allow-thumbnail",
     "allow-resolve-conflict",
     "allow-cancel-job",
     "allow-reveal-job",

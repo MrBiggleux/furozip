@@ -382,6 +382,42 @@ image must come from a browser:
       selected row with the list focused stays white on colour.
 - [ ] Quit and reopen: the theme is kept.
 
+## Step 11: view modes (macOS)
+
+A sample with images, other files and a long name:
+
+```bash
+mkdir -p ~/Desktop/fz11/Vues/Photos ~/Desktop/fz11/Vues/Docs && cd ~/Desktop/fz11/Vues
+printf x > Photos/fausse-image.jpg
+for f in rapport.pdf notes.txt budget.xlsx "un nom de fichier vraiment très long pour voir la coupure.txt"; do printf x > "Docs/$f"; done
+cd .. && ditto -c -k --keepParent Vues Vues.zip && 7zz a -ms=on Vues.7z Vues >/dev/null
+```
+
+Before the last line, copy a dozen of your own photos (JPEG, PNG, HEIC, one over 8 MB) into
+`Photos`. `7zz` is any 7-Zip; `target/debug/bundle/macos/Furozip.app/Contents/MacOS/7zz` works.
+
+- [ ] The path bar shows « Détails · Liste · Compacte · Grille » on the right; the current one
+      is raised. The View menu has the same four, with ⌘1 to ⌘4 and a check mark.
+- [ ] Détails: as before. Liste: one column, the name only, sortable by name. Compacte: small
+      icons and names in as many columns as fit; resize the window or a panel and the columns
+      follow. Grille: large icons, names on up to two lines (the long name ends with « … »).
+- [ ] Grille, in `Photos`: each image shows its thumbnail after a moment, the rest keep their
+      icon; `fausse-image.jpg` and the photo over 8 MB keep the image icon (the inspector still
+      previews the big one). A transparent PNG shows on a checkerboard.
+- [ ] The same in `Vues.7z` (one solid block): thumbnails come, a bit more slowly. Go to another
+      folder while they load: the app stays responsive, and `ps -ax | grep 7zz` shows none
+      left a few seconds later.
+- [ ] A protected archive with hidden names, after the password: thumbnails appear. An archive
+      whose files are encrypted but names visible, before any password: icons only, with a
+      lock; after « Extraire » asked for the password, reopening the folder shows them.
+- [ ] Keyboard in Compacte and Grille: ← → move by one, ↑ ↓ by a line, ⇧ extends, ⌘A, Return
+      opens, ⌘↑ goes up, Escape clears. A click between the tiles clears the selection.
+- [ ] The selection and the inspector survive a change of view mode; ⌘E extracts it.
+- [ ] Search in Grille: results show as tiles; the tooltip gives each one's folder.
+- [ ] Quit and reopen: the view mode is kept.
+- [ ] Nothing is written: `ls "$TMPDIR"` and the private folder stay as they were while
+      thumbnails load (the bytes go from 7zz to memory, then to WebKit).
+
 ## Acceptance criteria (V1)
 
 | Criterion | Where it is verified |
@@ -398,7 +434,7 @@ image must come from a browser:
 | Creation never overwrites, never leaves a partial archive | core: `never_lands_over_an_existing_file`, `cancelling_leaves_nothing`, `unreadable_sources_are_named_and_nothing_is_written`, `an_archive_saved_inside_its_source_does_not_contain_itself` |
 | Encrypted creation: AES-256, names hidden in 7z | core: `passwords_protect_content_and_names`; UI: `createForm.test.ts` (double entry, ASCII for ZIP, none for TAR) |
 | Temp folder empty after close and after a crash | core: `temp::tests`, `staging::tests`; app: step 3 and step 5 checks above |
-| Previews never write to disk | core: `inspector_details_and_previews` (bytes read from 7zz's stdout, text cut at 256 KiB, image refused over 32 MiB); app: step 6 bis checks above |
+| Previews never write to disk | core: `inspector_details_and_previews` (bytes read from 7zz's stdout, text cut at 256 KiB, image refused over 32 MiB, thumbnails over 8 MiB); app: step 6 bis and step 11 checks above |
 | Animations respect « Réduire les animations » | CSS `prefers-reduced-motion` rules for every animation; app: step 8 checks above |
 | Fully usable from the keyboard | UI: native dialogs (`useModal` gives the focus back), radios and buttons; app: step 3 to step 8 checks above |
 | Installs on a fresh account without a Gatekeeper alert | CI: `release.yml` fails unless `codesign`, `stapler` and `spctl` accept the app, `7zz` and the disk image (hardened runtime, timestamp, one team); app: step 9 checks above |

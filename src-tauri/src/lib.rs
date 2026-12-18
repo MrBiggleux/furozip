@@ -76,6 +76,7 @@ pub fn run() {
             commands::open_entry,
             commands::unlock,
             commands::set_layout,
+            commands::thumbnail,
             commands::folders,
             commands::inspect,
             commands::preview,

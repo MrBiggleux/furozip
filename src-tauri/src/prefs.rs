@@ -65,8 +65,46 @@ impl Palette {
     }
 }
 
+/// How the folder shown is drawn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub enum ViewMode {
+    /// One row per entry, with size, packed size and date.
+    #[default]
+    Details,
+    /// One row per entry, the name only.
+    List,
+    /// Small icons and names, in as many columns as fit.
+    Compact,
+    /// Large icons, thumbnails for images.
+    Grid,
+}
+
+impl ViewMode {
+    pub const ALL: [ViewMode; 4] = [
+        ViewMode::Details,
+        ViewMode::List,
+        ViewMode::Compact,
+        ViewMode::Grid,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            ViewMode::Details => "details",
+            ViewMode::List => "list",
+            ViewMode::Compact => "compact",
+            ViewMode::Grid => "grid",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.id() == id)
+    }
+}
+
 /// The side panels: shown or not (View menu, toolbar) and their widths
-/// (dragged in the window).
+/// (dragged in the window), and the view mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 #[serde(rename_all = "camelCase", default)]
@@ -75,6 +113,7 @@ pub struct Layout {
     pub inspector: bool,
     pub sidebar_width: u16,
     pub inspector_width: u16,
+    pub mode: ViewMode,
 }
 
 impl Default for Layout {
@@ -84,6 +123,7 @@ impl Default for Layout {
             inspector: true,
             sidebar_width: 220,
             inspector_width: 300,
+            mode: ViewMode::Details,
         }
     }
 }
@@ -218,6 +258,7 @@ mod tests {
             language: Some("fr".into()),
             layout: Layout {
                 sidebar: false,
+                mode: ViewMode::Grid,
                 ..Layout::default()
             },
         };
@@ -242,6 +283,11 @@ mod tests {
             assert_eq!(json, format!("\"{}\"", palette.id()));
         }
         assert_eq!(Palette::from_id("plaid"), None);
+        for mode in ViewMode::ALL {
+            assert_eq!(ViewMode::from_id(mode.id()), Some(mode));
+            let json = serde_json::to_string(&mode).unwrap();
+            assert_eq!(json, format!("\"{}\"", mode.id()));
+        }
     }
 
     #[test]

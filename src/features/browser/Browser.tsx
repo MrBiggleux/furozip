@@ -1,5 +1,13 @@
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { CompressIcon, ExtractIcon, LockIcon, OpenIcon, PanelIcon, WarningIcon } from "../../components/Icons";
+import {
+  CompressIcon,
+  ExtractIcon,
+  LockIcon,
+  OpenIcon,
+  PanelIcon,
+  ViewModeIcon,
+  WarningIcon,
+} from "../../components/Icons";
 import { useDebounced } from "../../hooks/useDebounced";
 import { useT } from "../../i18n";
 import { useFormat } from "../../i18n/format";
@@ -11,6 +19,7 @@ import {
   type NodeId,
   type Sort,
   useRustEvent,
+  type ViewMode,
 } from "../../ipc";
 import type { Jobs } from "../../state/useJobs";
 import { Inspector } from "../inspector/Inspector";
@@ -20,6 +29,7 @@ import { FolderPane } from "./FolderPane";
 import { SearchField } from "./SearchField";
 import { emptySelection, selectionReducer, toRanges } from "./selection";
 import { Splitter } from "./Splitter";
+import { TilePane } from "./TilePane";
 import { useView } from "./useView";
 
 const ROOT: NodeId = 0;
@@ -133,6 +143,21 @@ export function Browser({ session, summary, jobs, layout }: Props) {
   const extractHint = selected > 0 ? t("toolbar.extractSelection") : t("toolbar.extractAll");
   const label = formatLabel(summary.format, summary.name);
 
+  const footer = (count: number) => (
+    <footer className="statusbar">
+      <span>
+        {format.plural(query ? "status.results" : "status.items", view?.count ?? 0)}
+        {count > 0 && ` · ${format.plural("status.selected", count)}`}
+      </span>
+      <span className="statusbar-archive">
+        {t("status.archive", {
+          format: label,
+          size: format.size(summary.totalSize),
+        })}
+      </span>
+    </footer>
+  );
+
   // The side columns grow up to their width; the list keeps at least 280 px
   // and takes the rest. A narrow window squeezes the panels before the list.
   const columns: string[] = [];
@@ -189,6 +214,7 @@ export function Browser({ session, summary, jobs, layout }: Props) {
             <span className="visually-hidden">{t("browser.weakHint")}</span>
           </span>
         )}
+        <ModeSwitch mode={layout.mode} onChange={(mode) => saveLayout({ mode })} />
       </div>
 
       {unsafe > 0 && (
@@ -214,10 +240,13 @@ export function Browser({ session, summary, jobs, layout }: Props) {
             />
           </>
         )}
-        {view ? (
+        {!view ? (
+          <div className="pane" aria-busy="true" />
+        ) : layout.mode === "details" || layout.mode === "list" ? (
           <FolderPane
             key={view.view}
             session={session}
+            mode={layout.mode}
             view={view}
             query={query}
             sort={sort}
@@ -227,23 +256,22 @@ export function Browser({ session, summary, jobs, layout }: Props) {
             onOpenDir={go}
             onOpenFile={(index) => jobs.open(session, view.view, index)}
             onParent={parent}
-            footer={(count) => (
-              <footer className="statusbar">
-                <span>
-                  {format.plural(query ? "status.results" : "status.items", view.count)}
-                  {count > 0 && ` · ${format.plural("status.selected", count)}`}
-                </span>
-                <span className="statusbar-archive">
-                  {t("status.archive", {
-                    format: label,
-                    size: format.size(summary.totalSize),
-                  })}
-                </span>
-              </footer>
-            )}
+            footer={footer}
           />
         ) : (
-          <div className="pane" aria-busy="true" />
+          <TilePane
+            key={view.view}
+            session={session}
+            mode={layout.mode}
+            view={view}
+            query={query}
+            selection={selection}
+            dispatch={dispatch}
+            onOpenDir={go}
+            onOpenFile={(index) => jobs.open(session, view.view, index)}
+            onParent={parent}
+            footer={footer}
+          />
         )}
         {layout.inspector && (
           <>
@@ -305,5 +333,32 @@ function Tool({
         {label}
       </span>
     </button>
+  );
+}
+
+const MODES: readonly ViewMode[] = ["details", "list", "compact", "grid"];
+
+/** The four view modes as one segmented control; ⌘1 to ⌘4 in the View menu. */
+function ModeSwitch({ mode, onChange }: { mode: ViewMode; onChange: (mode: ViewMode) => void }) {
+  const t = useT();
+  return (
+    <div className="mode-switch" role="radiogroup" aria-label={t("mode.label")}>
+      {MODES.map((value, i) => {
+        const name = t(`mode.${value}`);
+        return (
+          <button
+            key={value}
+            type="button"
+            role="radio"
+            aria-checked={mode === value}
+            title={t("mode.hint", { mode: name, key: String(i + 1) })}
+            onClick={() => onChange(value)}
+          >
+            <ViewModeIcon mode={value} />
+            <span>{name}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }

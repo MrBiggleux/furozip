@@ -5,6 +5,7 @@ import { LockIcon, SortArrow } from "../../components/Icons";
 import { type MessageKey, useT } from "../../i18n";
 import { useFormat } from "../../i18n/format";
 import type { NodeId, Row, Sort, SortKey, ViewInfo } from "../../ipc";
+import { navigate } from "./navigation";
 import type { Selection, SelectionAction } from "./selection";
 import { useRowPages } from "./useRowPages";
 
@@ -28,6 +29,8 @@ const COLUMNS: readonly Column[] = [
 
 interface Props {
   session: number;
+  /** Details: every column. List: the name only. */
+  mode: "details" | "list";
   view: ViewInfo;
   query: string;
   sort: Sort;
@@ -43,12 +46,13 @@ interface Props {
 }
 
 /**
- * One folder (or search result) as a virtualized grid: only the rows on screen
+ * One folder (or search result) as rows, in a virtualized grid: only the rows on screen
  * exist in the DOM, and only their pages are fetched from Rust. The pane is
  * keyed by the view id, so a new folder starts scrolled to the top.
  */
 export function FolderPane({
   session,
+  mode,
   view,
   query,
   sort,
@@ -65,7 +69,10 @@ export function FolderPane({
   const ids = useId();
   const scroller = useRef<HTMLDivElement>(null);
   const searching = query !== "";
-  const columns = COLUMNS.filter((c) => searching || c.key !== "location");
+  const columns =
+    mode === "list"
+      ? COLUMNS.filter((c) => c.key === "name")
+      : COLUMNS.filter((c) => searching || c.key !== "location");
 
   const virtualizer = useVirtualizer({
     count: view.count,
@@ -96,50 +103,36 @@ export function FolderPane({
     else if (row?.kind === "file") onOpenFile(index);
   };
 
-  const move = (to: number, extend: boolean) => dispatch({ type: "move", to, extend, count: view.count });
-
   const onKeyDown = (e: KeyboardEvent) => {
     const page = Math.max(1, Math.floor(((scroller.current?.clientHeight ?? ROW) - HEADER) / ROW) - 1);
-    const cmd = e.metaKey || e.ctrlKey;
-    const at = selection.active;
-    switch (e.key) {
-      case "ArrowDown":
-        if (cmd) open(at);
-        else move(at < 0 ? 0 : at + 1, e.shiftKey);
+    const action = navigate(
+      e.key,
+      { cmd: e.metaKey || e.ctrlKey, shift: e.shiftKey },
+      { active: selection.active, count: view.count, columns: 1, page },
+    );
+    if (!action) return;
+    e.preventDefault();
+    switch (action.type) {
+      case "move":
+        dispatch({ ...action, count: view.count });
         break;
-      case "ArrowUp":
-        if (cmd) onParent();
-        else move(at < 0 ? 0 : at - 1, e.shiftKey);
+      case "open":
+        open(selection.active);
         break;
-      case "PageDown":
-        move(Math.max(at, 0) + page, e.shiftKey);
-        break;
-      case "PageUp":
-        move(Math.max(at, 0) - page, e.shiftKey);
-        break;
-      case "Home":
-        move(0, e.shiftKey);
-        break;
-      case "End":
-        move(view.count - 1, e.shiftKey);
-        break;
-      case "Enter":
-        open(at);
-        break;
-      case "Backspace":
+      case "parent":
         onParent();
         break;
-      case "Escape":
+      case "clear":
         dispatch({ type: "clear" });
         break;
-      case "a":
-        if (!cmd) return;
+      case "all":
         dispatch({ type: "all", count: view.count });
         break;
-      default:
-        return;
+      default: {
+        const unhandled: never = action;
+        return unhandled;
+      }
     }
-    e.preventDefault();
   };
 
   const onRowMouseDown = (e: MouseEvent, index: number) => {
@@ -158,7 +151,7 @@ export function FolderPane({
     <div className="pane">
       <div
         ref={scroller}
-        className={`grid ${searching ? "searching" : ""}`}
+        className={`grid mode-${mode}${searching && mode === "details" ? " searching" : ""}`}
         role="grid"
         tabIndex={0}
         aria-label={t("list.label")}
@@ -209,7 +202,13 @@ export function FolderPane({
                 onMouseDown={(e) => onRowMouseDown(e, item.index)}
                 onDoubleClick={() => open(item.index)}
               >
-                {row ? <Cells row={row} searching={searching} format={format} t={t} /> : <span className="cell placeholder" />}
+                {!row ? (
+                  <span className="cell placeholder" />
+                ) : mode === "list" ? (
+                  <NameCell row={row} t={t} />
+                ) : (
+                  <Cells row={row} searching={searching} format={format} t={t} />
+                )}
               </div>
             );
           })}
@@ -237,16 +236,7 @@ function Cells({
 }) {
   return (
     <>
-      <div role="gridcell" className="cell col-name">
-        <EntryIcon
-          kind={row.kind}
-          name={row.name}
-          {...(row.kind === "link" ? { role: "img", "aria-hidden": false, "aria-label": t("list.link") } : {})}
-        />
-        <span className="name" title={row.name}>
-          {row.name}
-        </span>
-      </div>
+      <NameCell row={row} t={t} />
       {searching && (
         <div role="gridcell" className="cell col-location" title={row.location ?? ""}>
           {row.location}
@@ -265,5 +255,21 @@ function Cells({
         {row.encrypted && <LockIcon role="img" aria-hidden="false" aria-label={t("column.encrypted")} />}
       </div>
     </>
+  );
+}
+
+/** The icon and the name; in a search, the tooltip also says where it is. */
+function NameCell({ row, t }: { row: Row; t: ReturnType<typeof useT> }) {
+  return (
+    <div role="gridcell" className="cell col-name">
+      <EntryIcon
+        kind={row.kind}
+        name={row.name}
+        {...(row.kind === "link" ? { role: "img", "aria-hidden": false, "aria-label": t("list.link") } : {})}
+      />
+      <span className="name" title={row.location ? `${row.location}/${row.name}` : row.name}>
+        {row.name}
+      </span>
+    </div>
   );
 }

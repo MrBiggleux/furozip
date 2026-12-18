@@ -21,6 +21,7 @@ const COMMANDS: &[&str] = &[
     "folders",
     "inspect",
     "preview",
+    "thumbnail",
     "resolve_conflict",
     "cancel_job",
     "reveal_job",

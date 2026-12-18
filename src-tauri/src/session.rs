@@ -76,6 +76,8 @@ struct View {
     id: ViewId,
     dir: NodeId,
     ids: Vec<NodeId>,
+    /// Stops the view's thumbnails when another view replaces it.
+    thumbnails: CancellationToken,
 }
 
 /// What the inspector shows for a selection.
@@ -268,10 +270,14 @@ impl Sessions {
             count: ids.len() as u32,
             breadcrumb,
         };
+        if let Some(old) = current.view.take() {
+            old.thumbnails.cancel();
+        }
         current.view = Some(View {
             id: view_id,
             dir,
             ids,
+            thumbnails: current.cancel.child_token(),
         });
         Some(info)
     }
@@ -377,6 +383,20 @@ impl Sessions {
             archive,
             password: current.password.clone(),
             cancel,
+        })
+    }
+
+    /// Reading a thumbnail for the current view: stopped when the view is
+    /// replaced (another folder, sort or search) or the archive closed.
+    /// `None` if that already happened.
+    pub fn thumbnail(&self, session: SessionId, view: ViewId) -> Option<PreviewTarget> {
+        let inner = self.lock();
+        let current = inner.current.as_ref().filter(|c| c.id == session)?;
+        let v = current.view.as_ref().filter(|v| v.id == view)?;
+        Some(PreviewTarget {
+            archive: current.archive.clone()?,
+            password: current.password.clone(),
+            cancel: v.thumbnails.clone(),
         })
     }
 

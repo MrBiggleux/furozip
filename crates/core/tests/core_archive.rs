@@ -258,6 +258,11 @@ async fn inspector_details_and_previews() {
             .await
             .unwrap();
         assert_eq!(bytes, png, "{name}");
+        let thumbnail = archive
+            .read_thumbnail(&engine, dot, None, None)
+            .await
+            .unwrap();
+        assert_eq!(thumbnail, png, "{name}: thumbnail");
 
         let text = child(&archive, src, "long.txt");
         assert_eq!(
@@ -270,6 +275,13 @@ async fn inspector_details_and_previews() {
             .unwrap();
         assert_eq!(start.len() as u64, TEXT_LIMIT, "{name}: cut at the limit");
         assert!(long.as_bytes().starts_with(&start));
+        assert!(
+            archive
+                .read_thumbnail(&engine, text, None, None)
+                .await
+                .is_err(),
+            "{name}: no thumbnail of a text"
+        );
 
         let folder = inspect::details(&archive, src, false);
         assert_eq!(folder.kind, RowKind::Dir);
@@ -297,6 +309,10 @@ async fn inspector_details_and_previews() {
     );
     assert_eq!(
         locked.read_preview(&engine, dot, None, None).await,
+        Err(AppError::PasswordRequired)
+    );
+    assert_eq!(
+        locked.read_thumbnail(&engine, dot, None, None).await,
         Err(AppError::PasswordRequired)
     );
     let password = Password::new("ascii only".into()).unwrap();
