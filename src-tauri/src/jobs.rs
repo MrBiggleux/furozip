@@ -1,0 +1,445 @@
+//! Long jobs: extracting, opening an entry in its default app, creating an
+//! archive.
+//!
+//! One job at a time. Each one reports to the UI through its own
+//! `Channel<JobEvent>`: progress, conflicts to answer, then how it ended. The UI
+//! answers conflicts and cancels with commands that name the job.
+//!
+//! The UI never sees a disk path: Rust shows the folder panel itself, and keeps
+//! what to reveal in the Finder until the UI asks for it.
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use furozip_core::AppError;
+use furozip_core::archive::Archive;
+use furozip_core::create;
+use furozip_core::engine::{CancellationToken, Progress};
+use furozip_core::extract::{self, Conflict, Reporter, Request, Resolution, Selection};
+use furozip_core::secret::Password;
+use serde::{Deserialize, Serialize};
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager, Runtime};
+use tauri_plugin_dialog::DialogExt;
+use tokio::sync::oneshot;
+use ts_rs::TS;
+
+use crate::create::CreateOptions;
+use crate::locales;
+use crate::session::{Target, ViewId};
+use crate::state::AppState;
+
+pub type JobId = u64;
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[ts(export)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum JobEvent {
+    /// The job runs. `destination`: the folder chosen, the entry being opened,
+    /// or the archive being created.
+    Started {
+        job: JobId,
+        destination: String,
+    },
+    Progress {
+        percent: u8,
+        current: Option<String>,
+    },
+    /// Waiting for `resolve_conflict` (or `cancel_job`).
+    Conflict {
+        conflict: Conflict,
+    },
+    Done {
+        written: u32,
+        skipped: u32,
+    },
+    /// The archive is written. `name`: its file name, which may differ from
+    /// the one asked for (" 2" added rather than replace a file).
+    Created {
+        name: String,
+        size: u64,
+    },
+    Failed {
+        error: AppError,
+    },
+    Cancelled,
+}
+
+/// What `extract` writes out.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[ts(export)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ExtractTarget {
+    All,
+    /// Rows of a view, as half-open `[start, end)` index ranges: compact even
+    /// when 100,000 rows are selected.
+    Selection {
+        view: ViewId,
+        ranges: Vec<(u32, u32)>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobKind {
+    Extract,
+    /// Extract one file into the private folder, read-only, and open it.
+    Open,
+}
+
+struct Running {
+    id: JobId,
+    cancel: CancellationToken,
+    answer: Option<oneshot::Sender<Resolution>>,
+}
+
+#[derive(Default)]
+pub struct Jobs {
+    inner: Mutex<Inner>,
+}
+
+#[derive(Default)]
+struct Inner {
+    next: JobId,
+    running: Option<Running>,
+    /// The last finished job's results, to reveal or open on request.
+    finished: Option<Finished>,
+}
+
+struct Finished {
+    job: JobId,
+    /// Extracted top-level items, or the archive created.
+    paths: Vec<PathBuf>,
+    /// An archive was created: it can be opened.
+    created: bool,
+}
+
+impl Jobs {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn busy(&self) -> bool {
+        self.lock().running.is_some()
+    }
+
+    /// `None` while another job runs.
+    fn begin(&self) -> Option<(JobId, CancellationToken)> {
+        let mut inner = self.lock();
+        if inner.running.is_some() {
+            return None;
+        }
+        inner.next += 1;
+        let id = inner.next;
+        let cancel = CancellationToken::new();
+        inner.running = Some(Running {
+            id,
+            cancel: cancel.clone(),
+            answer: None,
+        });
+        Some((id, cancel))
+    }
+
+    fn end(&self, id: JobId, finished: Option<(Vec<PathBuf>, bool)>) {
+        let mut inner = self.lock();
+        if inner.running.as_ref().is_some_and(|r| r.id == id) {
+            inner.running = None;
+        }
+        if let Some((paths, created)) = finished {
+            inner.finished = Some(Finished {
+                job: id,
+                paths,
+                created,
+            });
+        }
+    }
+
+    pub fn cancel(&self, id: JobId) {
+        if let Some(running) = self.lock().running.as_ref().filter(|r| r.id == id) {
+            running.cancel.cancel();
+        }
+    }
+
+    /// At quit: stop whatever runs and wait (briefly) for its clean-up.
+    pub fn cancel_all_and_wait(&self) {
+        if let Some(running) = self.lock().running.as_ref() {
+            running.cancel.cancel();
+        }
+        for _ in 0..60 {
+            if !self.busy() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+
+    fn ask(&self, id: JobId) -> oneshot::Receiver<Resolution> {
+        let (tx, rx) = oneshot::channel();
+        if let Some(running) = self.lock().running.as_mut().filter(|r| r.id == id) {
+            running.answer = Some(tx);
+        }
+        rx
+    }
+
+    pub fn answer(&self, id: JobId, resolution: Resolution) {
+        let sender = self
+            .lock()
+            .running
+            .as_mut()
+            .filter(|r| r.id == id)
+            .and_then(|r| r.answer.take());
+        if let Some(sender) = sender {
+            let _ = sender.send(resolution);
+        }
+    }
+
+    pub fn revealable(&self, id: JobId) -> Option<Vec<PathBuf>> {
+        self.lock()
+            .finished
+            .as_ref()
+            .filter(|f| f.job == id)
+            .map(|f| f.paths.clone())
+    }
+
+    /// The archive a finished creation wrote.
+    pub fn created(&self, id: JobId) -> Option<PathBuf> {
+        self.lock()
+            .finished
+            .as_ref()
+            .filter(|f| f.job == id && f.created)
+            .and_then(|f| f.paths.first().cloned())
+    }
+}
+
+/// Reports to the UI through the job's channel.
+struct ChannelReporter<R: Runtime> {
+    app: AppHandle<R>,
+    job: JobId,
+    events: Channel<JobEvent>,
+    cancel: CancellationToken,
+}
+
+impl<R: Runtime> Reporter for ChannelReporter<R> {
+    fn progress(&mut self, progress: Progress) {
+        let _ = self.events.send(JobEvent::Progress {
+            percent: progress.percent,
+            current: progress.current,
+        });
+    }
+
+    async fn conflict(&mut self, conflict: Conflict) -> Option<Resolution> {
+        let answer = self.app.state::<AppState>().jobs.ask(self.job);
+        let _ = self.events.send(JobEvent::Conflict { conflict });
+        tokio::select! {
+            answer = answer => answer.ok(),
+            () = self.cancel.cancelled() => None,
+        }
+    }
+}
+
+/// The folder panel, opened on the archive's own folder. `None`: cancelled.
+pub async fn pick_destination<R: Runtime>(
+    app: &AppHandle<R>,
+    archive: &Archive,
+) -> Option<PathBuf> {
+    let (tx, rx) = oneshot::channel();
+    let locale = locales::find(app.state::<AppState>().language());
+    let mut panel = app
+        .dialog()
+        .file()
+        .set_title(locale.text("native.extractTo"))
+        .set_can_create_directories(true);
+    if let Some(dir) = archive.path.parent() {
+        panel = panel.set_directory(dir);
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        panel = panel.set_parent(&window);
+    }
+    panel.pick_folder(move |folder| {
+        let _ = tx.send(folder.and_then(|f| f.into_path().ok()));
+    });
+    rx.await.ok().flatten()
+}
+
+/// Starts a job in the background. `false`: another one runs, nothing started.
+/// The job holds the password only while it runs.
+pub fn start<R: Runtime>(
+    app: &AppHandle<R>,
+    kind: JobKind,
+    events: Channel<JobEvent>,
+    target: Target<Selection>,
+    destination: PathBuf,
+    shown: String,
+) -> bool {
+    let Target {
+        archive,
+        what: selection,
+        password,
+    } = target;
+    let state = app.state::<AppState>();
+    let Some((job, cancel)) = state.jobs.begin() else {
+        return false;
+    };
+    let _ = events.send(JobEvent::Started {
+        job,
+        destination: shown,
+    });
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        let mut reporter = ChannelReporter {
+            app: app.clone(),
+            job,
+            events: events.clone(),
+            cancel: cancel.clone(),
+        };
+        let result = match state.engine() {
+            Ok(engine) => {
+                extract::extract(
+                    &engine,
+                    Request {
+                        archive: &archive,
+                        selection,
+                        destination: &destination,
+                        password: password.as_deref(),
+                    },
+                    &state.journal,
+                    &mut reporter,
+                    &cancel,
+                )
+                .await
+            }
+            Err(e) => Err(AppError::io("private folder", e)),
+        };
+        let result = match (kind, result) {
+            (JobKind::Open, Ok(done)) => open_read_only(&done.top_level).map(|()| done),
+            (_, result) => result,
+        };
+        let (event, reveal) = match result {
+            Ok(done) => (
+                JobEvent::Done {
+                    written: done.written,
+                    skipped: done.skipped,
+                },
+                (kind == JobKind::Extract).then_some((done.top_level, false)),
+            ),
+            Err(AppError::Cancelled) => (JobEvent::Cancelled, None),
+            Err(error) => (JobEvent::Failed { error }, None),
+        };
+        #[cfg(debug_assertions)]
+        eprintln!(
+            "[furozip] job {job} into {}: {event:?}",
+            destination.display()
+        );
+        state.jobs.end(job, reveal);
+        let _ = events.send(event);
+    });
+    true
+}
+
+/// What `start_create` writes.
+pub struct CreateJob {
+    pub sources: Vec<PathBuf>,
+    pub folder: PathBuf,
+    pub options: CreateOptions,
+    pub password: Option<Password>,
+}
+
+impl CreateJob {
+    pub fn request(&self) -> create::Request<'_> {
+        create::Request {
+            sources: &self.sources,
+            folder: &self.folder,
+            name: &self.options.name,
+            format: self.options.format,
+            level: self.options.level,
+            password: self.password.as_ref(),
+            hide_names: self.options.hide_names,
+            exclude_mac: self.options.exclude_mac,
+        }
+    }
+}
+
+/// Starts creating an archive in the background. `false`: another job runs.
+/// The password is wiped when the job ends.
+pub fn start_create<R: Runtime>(
+    app: &AppHandle<R>,
+    events: Channel<JobEvent>,
+    work: CreateJob,
+) -> bool {
+    let state = app.state::<AppState>();
+    let Some((job, cancel)) = state.jobs.begin() else {
+        return false;
+    };
+    let _ = events.send(JobEvent::Started {
+        job,
+        destination: format!("{}.{}", work.options.name, work.options.format.extension()),
+    });
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        let progress_events = events.clone();
+        let mut progress = move |p: Progress| {
+            let _ = progress_events.send(JobEvent::Progress {
+                percent: p.percent,
+                current: p.current,
+            });
+        };
+        let result = match state.engine() {
+            Ok(engine) => {
+                create::create(
+                    &engine,
+                    &work.request(),
+                    &state.journal,
+                    &mut progress,
+                    &cancel,
+                )
+                .await
+            }
+            Err(e) => Err(AppError::io("private folder", e)),
+        };
+        drop(work);
+        let (event, finished) = match result {
+            Ok(created) => (
+                JobEvent::Created {
+                    name: crate::create::shown(&created.path),
+                    size: created.size,
+                },
+                Some((vec![created.path], true)),
+            ),
+            Err(AppError::Cancelled) => (JobEvent::Cancelled, None),
+            Err(error) => (JobEvent::Failed { error }, None),
+        };
+        #[cfg(debug_assertions)]
+        eprintln!("[furozip] job {job} create: {event:?}");
+        state.jobs.end(job, finished);
+        let _ = events.send(event);
+    });
+    true
+}
+
+/// The copy is the user's to look at, not to edit: changes would be lost
+/// with the private folder.
+fn open_read_only(items: &[PathBuf]) -> Result<(), AppError> {
+    use std::os::unix::fs::PermissionsExt;
+    let path: &Path = items
+        .first()
+        .ok_or_else(|| AppError::io("open entry", "nothing extracted"))?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o444))
+        .map_err(|e| AppError::io("open entry", e))?;
+    // The launcher's message quotes the private path: keep it out of the UI.
+    tauri_plugin_opener::open_path(path, None::<&str>)
+        .map_err(|_| AppError::io("open entry", "no application could open it"))
+}
+
+pub fn reveal(paths: &[PathBuf]) -> Result<(), AppError> {
+    tauri_plugin_opener::reveal_items_in_dir(paths)
+        .map_err(|_| AppError::io("show in Finder", "the Finder could not show it"))
+}

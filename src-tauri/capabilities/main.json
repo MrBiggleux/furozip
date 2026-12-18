@@ -1,0 +1,31 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The main window: listen to Rust events and call Furozip's own commands. Archives are opened by Rust (open panel, drop, Finder) and extracted by Rust into a folder it asks for; the web view only names entries by id and receives progress through a channel. A password goes one way, into Rust. Previews arrive as bytes read from 7zz, never as paths. Files to compress are chosen by Rust (panel or drop) and offered by name; the web view sends back the form and, through Rust only, the password. No file system, shell, dialog or opener access from the web view.",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-about",
+    "allow-preferences",
+    "allow-pick-archive",
+    "allow-archive-state",
+    "allow-open-view",
+    "allow-view-rows",
+    "allow-extract",
+    "allow-open-entry",
+    "allow-unlock",
+    "allow-set-layout",
+    "allow-folders",
+    "allow-inspect",
+    "allow-preview",
+    "allow-thumbnail",
+    "allow-resolve-conflict",
+    "allow-cancel-job",
+    "allow-reveal-job",
+    "allow-pick-sources",
+    "allow-change-create-folder",
+    "allow-create-archive",
+    "allow-open-job"
+  ]
+}

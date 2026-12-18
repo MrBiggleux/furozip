@@ -1,0 +1,212 @@
+# Builds, signs and notarizes Furozip, then drafts a GitHub release.
+#
+# Runs only when a `v*` tag is pushed: `v0.1.0` for a release, `v0.1.0-rc.1`
+# for a pre-release of the same version. The tag must match the version in
+# Cargo.toml. The release stays a draft until someone publishes it by hand,
+# after checking it on a Mac (TESTING.md, step 9).
+#
+# Secrets (docs/release.md explains how to make each one):
+#   APPLE_CERTIFICATE            Developer ID Application certificate, .p12 in base64
+#   APPLE_CERTIFICATE_PASSWORD   its export password
+#   APPLE_SIGNING_IDENTITY       "Developer ID Application: <name> (<team id>)"
+#   APPLE_API_KEY                App Store Connect API key ID
+#   APPLE_API_ISSUER             its issuer ID
+#   APPLE_API_KEY_P8             the key itself (contents of AuthKey_<id>.p8)
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    name: macOS (Apple Silicon)
+    runs-on: macos-26
+    timeout-minutes: 90
+    permissions:
+      contents: write # to draft the release
+    env:
+      TARGET: aarch64-apple-darwin
+      BUNDLE: target/aarch64-apple-darwin/release/bundle
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check the secrets are there
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          missing=0
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY \
+                      APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_P8; do
+            if [ -z "${!name}" ]; then echo "::error::secret $name is not set"; missing=1; fi
+          done
+          exit "$missing"
+
+      - name: Check the tag matches the version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+          npm_version="$(jq -r .version package.json)"
+          if [ "$npm_version" != "$version" ]; then
+            echo "::error::package.json says $npm_version, Cargo.toml says $version"; exit 1
+          fi
+          case "$GITHUB_REF_NAME" in
+            "v$version") echo "PRERELEASE=false" >> "$GITHUB_ENV" ;;
+            "v$version"-*) echo "PRERELEASE=true" >> "$GITHUB_ENV" ;;
+            *) echo "::error::tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"; exit 1 ;;
+          esac
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: App Store Connect key
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          dir="$RUNNER_TEMP/private_keys"
+          mkdir -p "$dir" && chmod 700 "$dir"
+          key="$dir/AuthKey_$APPLE_API_KEY.p8"
+          printf '%s\n' "$APPLE_API_KEY_P8" > "$key"
+          chmod 600 "$key"
+          echo "APPLE_API_KEY_PATH=$key" >> "$GITHUB_ENV"
+
+      # Apple refuses a wrong key ID, issuer or key file with a 401: find out
+      # now, not after the build. Lists past submissions, prints nothing.
+      - name: Check the notarization key
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          if ! xcrun notarytool history --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" \
+               --issuer "$APPLE_API_ISSUER" --output-format json > /dev/null; then
+            echo "::error::Apple refused the notarization key: check APPLE_API_KEY, APPLE_API_ISSUER and APPLE_API_KEY_P8 (docs/release.md)"
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add "$TARGET"
+
+      - name: Fetch and verify 7zz
+        run: scripts/fetch-7zz.sh "$TARGET"
+
+      - name: Install
+        run: npm ci
+
+      - name: Test
+        run: |
+          npm run typecheck
+          npm test
+          cargo test --workspace --locked
+
+      # Tauri imports the certificate into a temporary keychain, signs 7zz and
+      # the app with the hardened runtime, notarizes the app and staples it,
+      # then builds and signs the disk image.
+      - name: Build, sign and notarize the app
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: npx tauri build --ci --target "$TARGET" --bundles app,dmg
+
+      - name: Find the bundles
+        run: |
+          app="$BUNDLE/macos/Furozip.app"
+          dmg="$(ls "$BUNDLE"/dmg/*.dmg)"
+          [ -d "$app" ] && [ -f "$dmg" ] || { echo "::error::bundles not found"; exit 1; }
+          echo "APP=$app" >> "$GITHUB_ENV"
+          echo "DMG=$dmg" >> "$GITHUB_ENV"
+
+      # Tauri notarizes the app only: the disk image, what people download, is
+      # notarized and stapled here so it opens without a warning even offline.
+      - name: Notarize and staple the disk image
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          result="$(xcrun notarytool submit "$DMG" \
+            --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" \
+            --wait --timeout 45m --output-format json)"
+          echo "$result"
+          status="$(echo "$result" | jq -r .status)"
+          if [ "$status" != "Accepted" ]; then
+            id="$(echo "$result" | jq -r .id)"
+            xcrun notarytool log "$id" \
+              --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER" || true
+            echo "::error::notarization of the disk image: $status"
+            exit 1
+          fi
+          xcrun stapler staple "$DMG"
+
+      # Tauri only warns when notarization is skipped: check everything here.
+      - name: Verify signatures and notarization
+        run: |
+          set -o pipefail
+          codesign --verify --strict --deep --verbose=2 "$APP"
+          team=""
+          for bin in "$APP/Contents/MacOS/furozip" "$APP/Contents/MacOS/7zz"; do
+            info="$(codesign --display --verbose=2 "$bin" 2>&1)"
+            grep -E '^(Authority|TeamIdentifier|Timestamp|CodeDirectory)' <<< "$info"
+            grep -q 'flags=.*runtime' <<< "$info" || { echo "::error::$bin lacks the hardened runtime"; exit 1; }
+            grep -q '^Timestamp=' <<< "$info" || { echo "::error::$bin has no secure timestamp"; exit 1; }
+            id="$(sed -n 's/^TeamIdentifier=//p' <<< "$info")"
+            [ -n "$id" ] && [ "$id" != "not set" ] || { echo "::error::$bin is not signed with a team"; exit 1; }
+            [ -z "$team" ] || [ "$team" = "$id" ] || { echo "::error::$bin signed by another team"; exit 1; }
+            team="$id"
+          done
+          xcrun stapler validate "$APP"
+          spctl --assess --type execute --verbose=2 "$APP"
+          codesign --verify --verbose=2 "$DMG"
+          xcrun stapler validate "$DMG"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
+          # the 7zz in the app, re-signed with the runtime flag, still runs
+          "$APP/Contents/MacOS/7zz" > "$RUNNER_TEMP/7zz.txt"
+          sed -n '1,3p' "$RUNNER_TEMP/7zz.txt"
+
+      - name: Checksums
+        run: |
+          cd "$(dirname "$DMG")"
+          shasum -a 256 "$(basename "$DMG")" | tee SHA256SUMS.txt
+
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          seven="$(sed -n 's/^version = "\(.*\)"$/\1/p' sidecar/7zz.toml)"
+          notes="$RUNNER_TEMP/notes.md"
+          {
+            echo "Furozip $VERSION for Macs with Apple silicon, macOS 14 or later."
+            echo
+            echo "Signed with a Developer ID and notarized by Apple. Bundles 7-Zip $seven (7zz)."
+            echo
+            echo "SHA-256 of the disk image: \`$(cut -d ' ' -f 1 "$(dirname "$DMG")/SHA256SUMS.txt")\`"
+          } > "$notes"
+          flags=(--draft --verify-tag --title "Furozip ${GITHUB_REF_NAME#v}" --notes-file "$notes")
+          [ "$PRERELEASE" = true ] && flags+=(--prerelease)
+          gh release create "$GITHUB_REF_NAME" "$DMG" "$(dirname "$DMG")/SHA256SUMS.txt" "${flags[@]}"
+
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/private_keys"
