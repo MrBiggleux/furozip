@@ -418,6 +418,33 @@ Before the last line, copy a dozen of your own photos (JPEG, PNG, HEIC, one over
 - [ ] Nothing is written: `ls "$TMPDIR"` and the private folder stay as they were while
       thumbnails load (the bytes go from 7zz to memory, then to WebKit).
 
+## Step 12: updates (macOS)
+
+Needs two published releases with the updater, say 0.2.0 and 0.2.1 (a
+pre-release is never offered: see `docs/release.md`). Install 0.2.0 in
+Applications from its disk image.
+
+- [ ] Furozip menu: « Rechercher les mises à jour… » and, checked,
+      « Rechercher automatiquement les mises à jour ».
+- [ ] Before 0.2.1 is published: « Rechercher les mises à jour… » shows « Furozip est à
+      jour » in the corner card, which goes away by itself after a few seconds.
+- [ ] Publish 0.2.1, relaunch 0.2.0 and wait five seconds: the card rises from the
+      corner, « Furozip 0.2.1 est disponible », the cloth breathing. « Nouveautés » opens
+      the release page in the browser. « Plus tard » puts it away; the menu brings it back.
+- [ ] « Installer »: the progress bar fills, then « Furozip 0.2.1 est installé » as the
+      cloth ties itself. Start an extraction meanwhile: the update card waits behind
+      the job card, then « Redémarrer » stays disabled until the extraction ends.
+- [ ] « Redémarrer »: the app quits and comes back; À propos says 0.2.1. No Gatekeeper
+      question, and `spctl --assess --type execute --verbose=2 /Applications/Furozip.app`
+      still says `source=Notarized Developer ID`.
+- [ ] Wi-Fi off: launching says nothing; « Rechercher les mises à jour… » says the check
+      failed, with the reason in small print.
+- [ ] Uncheck « Rechercher automatiquement… », quit and relaunch with 0.2.1 published on
+      an older copy: no card appears; the menu still checks on demand.
+- [ ] Open 0.2.0 straight from its mounted disk image and install: the card says to move
+      Furozip to Applications first.
+- [ ] Réduire les animations: the card only fades in.
+
 ## Acceptance criteria (V1)
 
 | Criterion | Where it is verified |
@@ -438,4 +465,5 @@ Before the last line, copy a dozen of your own photos (JPEG, PNG, HEIC, one over
 | Animations respect « Réduire les animations » | CSS `prefers-reduced-motion` rules for every animation; app: step 8 checks above |
 | Fully usable from the keyboard | UI: native dialogs (`useModal` gives the focus back), radios and buttons; app: step 3 to step 8 checks above |
 | Installs on a fresh account without a Gatekeeper alert | CI: `release.yml` fails unless `codesign`, `stapler` and `spctl` accept the app, `7zz` and the disk image (hardened runtime, timestamp, one team); app: step 9 checks above |
+| Updates install only when signed with Furozip's key | plugin: minisign check before anything is replaced; CI: `release.yml` checks the updater archive's key id against `plugins.updater.pubkey` and that the app inside it is signed, notarized and stapled; app: step 12 checks above |
 | Everything else | added as the steps land |

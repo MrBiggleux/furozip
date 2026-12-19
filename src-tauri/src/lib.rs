@@ -9,6 +9,7 @@ mod menu;
 mod prefs;
 mod session;
 mod state;
+mod update;
 
 use std::sync::Mutex;
 
@@ -22,6 +23,8 @@ pub fn run() {
     tauri::Builder::default()
         // used from Rust only: the web view has no dialog permission
         .plugin(tauri_plugin_dialog::init())
+        // used from Rust only (`update.rs`): no updater permission in capabilities/main.json
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             // emptied now (after a crash) and again on quit
             let temp = furozip_core::temp::PrivateTemp::open(
@@ -46,8 +49,10 @@ pub fn run() {
                 jobs: Default::default(),
                 creations: Default::default(),
                 journal,
+                updates: Default::default(),
             });
             apply_preferences(app.handle())?;
+            update::start(app.handle());
             // a file given on the command line (`npm run tauri dev -- -- some.zip`)
             if let Some(path) = std::env::args_os()
                 .skip(1)
@@ -87,6 +92,10 @@ pub fn run() {
             commands::change_create_folder,
             commands::create_archive,
             commands::open_job,
+            commands::update_state,
+            commands::install_update,
+            commands::restart_to_update,
+            commands::update_notes,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Furozip")

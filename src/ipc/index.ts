@@ -19,6 +19,7 @@ import type { NodeId } from "./bindings/NodeId";
 import type { Preferences } from "./bindings/Preferences";
 import type { Row } from "./bindings/Row";
 import type { Sort } from "./bindings/Sort";
+import type { UpdateEvent } from "./bindings/UpdateEvent";
 import type { ViewInfo } from "./bindings/ViewInfo";
 
 export type {
@@ -38,6 +39,7 @@ export type {
   Preferences,
   Row,
   Sort,
+  UpdateEvent,
   ViewInfo,
 };
 export { Channel };
@@ -120,6 +122,14 @@ export const commands = {
     invoke<boolean>("create_archive", { offer, options, password, events }),
   /** Opens the archive a finished creation wrote. */
   openJob: (job: number) => invoke<void>("open_job", { job }),
+  /** The update offered, downloading or installed, for a window that loads after the event. */
+  updateState: () => invoke<UpdateEvent | null>("update_state"),
+  /** Rust downloads, verifies and installs it; progress arrives as `update` events. */
+  installUpdate: () => invoke<void>("install_update"),
+  /** Starts the installed version. `false`: a job runs, nothing happened. */
+  restartToUpdate: () => invoke<boolean>("restart_to_update"),
+  /** Opens the release page of the version offered, in the browser. */
+  updateNotes: () => invoke<void>("update_notes"),
 };
 
 /** Events Rust emits, with their payloads. */
@@ -131,6 +141,8 @@ interface Events {
   "drag-hover": DragHover;
   /** Files and folders to compress: open the creation form. */
   "create-request": CreateOffer;
+  /** An update is offered, downloading, installed, or a check from the menu answered. */
+  update: UpdateEvent;
 }
 
 /**

@@ -12,6 +12,11 @@
 #   APPLE_API_KEY                App Store Connect API key ID
 #   APPLE_API_ISSUER             its issuer ID
 #   APPLE_API_KEY_P8             the key itself (contents of AuthKey_<id>.p8)
+#   TAURI_SIGNING_PRIVATE_KEY    the updater's private key (`npx tauri signer generate`)
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password
+#
+# They can live in the `release` environment (Settings › Environments), which
+# can then be limited to `v*` tags: docs/release.md.
 
 name: Release
 
@@ -31,6 +36,7 @@ jobs:
     name: macOS (Apple Silicon)
     runs-on: macos-26
     timeout-minutes: 90
+    environment: release
     permissions:
       contents: write # to draft the release
     env:
@@ -49,10 +55,13 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           missing=0
           for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY \
-                      APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_P8; do
+                      APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_P8 \
+                      TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; do
             if [ -z "${!name}" ]; then echo "::error::secret $name is not set"; missing=1; fi
           done
           exit "$missing"
@@ -70,6 +79,17 @@ jobs:
             *) echo "::error::tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"; exit 1 ;;
           esac
           echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # The app trusts only updates signed by this key: a placeholder would
+      # ship an app that can never update.
+      - name: Check the updater's public key
+        run: |
+          pubkey="$(jq -r .plugins.updater.pubkey src-tauri/tauri.conf.json)"
+          if ! printf '%s' "$pubkey" | base64 -d 2>/dev/null | grep -q '^untrusted comment: minisign public key'; then
+            echo "::error::plugins.updater.pubkey in src-tauri/tauri.conf.json is not a public key (docs/release.md, « Updater key »)"
+            exit 1
+          fi
+          echo "UPDATER_PUBKEY=$pubkey" >> "$GITHUB_ENV"
 
       - name: App Store Connect key
         env:
@@ -121,7 +141,9 @@ jobs:
 
       # Tauri imports the certificate into a temporary keychain, signs 7zz and
       # the app with the hardened runtime, notarizes the app and staples it,
-      # then builds and signs the disk image.
+      # then builds and signs the disk image. With createUpdaterArtifacts it
+      # also packs the stapled app as Furozip.app.tar.gz and signs that with
+      # the updater key (.sig): what installed copies download to update.
       - name: Build, sign and notarize the app
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -129,15 +151,22 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: npx tauri build --ci --target "$TARGET" --bundles app,dmg
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          npx tauri build --ci --target "$TARGET" --bundles app,dmg \
+            --config '{"bundle":{"createUpdaterArtifacts":true}}'
 
       - name: Find the bundles
         run: |
           app="$BUNDLE/macos/Furozip.app"
           dmg="$(ls "$BUNDLE"/dmg/*.dmg)"
+          tarball="$BUNDLE/macos/Furozip.app.tar.gz"
           [ -d "$app" ] && [ -f "$dmg" ] || { echo "::error::bundles not found"; exit 1; }
+          [ -f "$tarball" ] && [ -f "$tarball.sig" ] || { echo "::error::updater archive not found"; exit 1; }
           echo "APP=$app" >> "$GITHUB_ENV"
           echo "DMG=$dmg" >> "$GITHUB_ENV"
+          echo "TARBALL=$tarball" >> "$GITHUB_ENV"
 
       # Tauri notarizes the app only: the disk image, what people download, is
       # notarized and stapled here so it opens without a warning even offline.
@@ -185,10 +214,62 @@ jobs:
           "$APP/Contents/MacOS/7zz" > "$RUNNER_TEMP/7zz.txt"
           sed -n '1,3p' "$RUNNER_TEMP/7zz.txt"
 
+      # What installed copies will put in place of themselves: the same signed,
+      # stapled app, and a signature made with the key the app trusts.
+      - name: Verify the updater archive
+        run: |
+          set -o pipefail
+          unpacked="$RUNNER_TEMP/updater"
+          rm -rf "$unpacked" && mkdir -p "$unpacked"
+          tar -xzf "$TARBALL" -C "$unpacked"
+          codesign --verify --strict --deep --verbose=2 "$unpacked/Furozip.app"
+          xcrun stapler validate "$unpacked/Furozip.app"
+          spctl --assess --type execute --verbose=2 "$unpacked/Furozip.app"
+          python3 - "$UPDATER_PUBKEY" "$TARBALL.sig" <<'EOF'
+          import base64, sys
+          # minisign: 2 bytes of algorithm, then the 8-byte key id, in both files
+          def key_id(text):
+              line = base64.b64decode(text).decode().splitlines()[1]
+              return base64.b64decode(line)[2:10].hex()
+          trusted = key_id(sys.argv[1])
+          signed = key_id(open(sys.argv[2]).read().strip())
+          if trusted != signed:
+              sys.exit(f"::error::the updater archive is signed by key {signed}, the app trusts {trusted}: "
+                       "TAURI_SIGNING_PRIVATE_KEY does not match plugins.updater.pubkey")
+          print(f"updater signature: key {signed}")
+          EOF
+
+      # latest.json is what installed copies read, at
+      # releases/latest/download/latest.json: GitHub serves it from the latest
+      # published release, never from a draft or a pre-release.
+      - name: Updater manifest
+        run: |
+          out="$RUNNER_TEMP/upload"
+          mkdir -p "$out"
+          name="Furozip_${VERSION}_aarch64.app.tar.gz"
+          cp "$TARBALL" "$out/$name"
+          cp "$TARBALL.sig" "$out/$name.sig"
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$name"
+          jq -n \
+            --arg version "$VERSION" \
+            --arg notes "Furozip $VERSION" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg signature "$(cat "$TARBALL.sig")" \
+            --arg url "$url" \
+            '{version: $version, notes: $notes, pub_date: $date,
+              platforms: {"darwin-aarch64": {signature: $signature, url: $url}}}' \
+            > "$out/latest.json"
+          cat "$out/latest.json"
+          echo "UPDATER=$out/$name" >> "$GITHUB_ENV"
+          echo "MANIFEST=$out/latest.json" >> "$GITHUB_ENV"
+
       - name: Checksums
         run: |
-          cd "$(dirname "$DMG")"
-          shasum -a 256 "$(basename "$DMG")" | tee SHA256SUMS.txt
+          sums="$RUNNER_TEMP/upload/SHA256SUMS.txt"
+          (cd "$(dirname "$DMG")" && shasum -a 256 "$(basename "$DMG")") > "$sums"
+          (cd "$(dirname "$UPDATER")" && shasum -a 256 "$(basename "$UPDATER")") >> "$sums"
+          cat "$sums"
+          echo "SUMS=$sums" >> "$GITHUB_ENV"
 
       - name: Draft the release
         env:
@@ -201,11 +282,14 @@ jobs:
             echo
             echo "Signed with a Developer ID and notarized by Apple. Bundles 7-Zip $seven (7zz)."
             echo
-            echo "SHA-256 of the disk image: \`$(cut -d ' ' -f 1 "$(dirname "$DMG")/SHA256SUMS.txt")\`"
+            echo "SHA-256 of the disk image: \`$(head -n 1 "$SUMS" | cut -d ' ' -f 1)\`"
+            echo
+            echo "Furozip 0.2 and later update themselves from this release once it is published."
           } > "$notes"
           flags=(--draft --verify-tag --title "Furozip ${GITHUB_REF_NAME#v}" --notes-file "$notes")
           [ "$PRERELEASE" = true ] && flags+=(--prerelease)
-          gh release create "$GITHUB_REF_NAME" "$DMG" "$(dirname "$DMG")/SHA256SUMS.txt" "${flags[@]}"
+          gh release create "$GITHUB_REF_NAME" "$DMG" "$SUMS" \
+            "$UPDATER" "$UPDATER.sig" "$MANIFEST" "${flags[@]}"
 
       - name: Remove the key
         if: always()

@@ -118,5 +118,13 @@
         "rank": "Alternate"
       }
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "REPLACE-ME: npx tauri signer generate, see docs/release.md",
+      "endpoints": [
+        "https://github.com/MrBiggleux/furozip/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

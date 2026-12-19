@@ -18,6 +18,7 @@ use crate::jobs::{self, CreateJob, ExtractTarget, JobEvent, JobId, JobKind};
 use crate::prefs::{Layout, Preferences};
 use crate::session::{ArchiveEvent, Inspection, SessionId, Target, ViewId, ViewInfo};
 use crate::state::AppState;
+use crate::update::{self, UpdateEvent};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
@@ -431,4 +432,37 @@ pub fn view_rows(
     end: u32,
 ) -> Option<Vec<Row>> {
     state.sessions.rows(session, view, start, end)
+}
+
+/// The update offered, downloading or installed, for a window that loads after
+/// the `update` event.
+#[tauri::command]
+pub fn update_state(state: State<'_, AppState>) -> Option<UpdateEvent> {
+    state.updates.last_event()
+}
+
+/// Downloads and installs the update offered; the outcome arrives as `update` events.
+#[tauri::command]
+pub async fn install_update<R: Runtime>(app: AppHandle<R>) {
+    update::install(&app).await;
+}
+
+/// Starts the installed version. `false`: a job runs, the UI waits for it.
+#[tauri::command]
+pub fn restart_to_update<R: Runtime>(app: AppHandle<R>) -> bool {
+    if app.state::<AppState>().jobs.busy() {
+        return false;
+    }
+    update::restart(&app);
+    true
+}
+
+/// The release page of the version offered, in the browser.
+#[tauri::command]
+pub fn update_notes(state: State<'_, AppState>) -> Result<(), AppError> {
+    let Some(version) = state.updates.offered_version() else {
+        return Ok(());
+    };
+    tauri_plugin_opener::open_url(update::notes_url(&version), None::<&str>)
+        .map_err(|e| AppError::io("browser", e))
 }

@@ -25,8 +25,10 @@ tauri-plugin-dialog = "2.9"
 # its plain functions only: the plugin is not registered, the web view cannot reach it
 tauri-plugin-opener = "2.7"
 tempfile = "3.27"
+# used from Rust only, like the dialog: the web view has no updater permission
+tauri-plugin-updater = "2.14"
 tauri = { version = "2.13", features = [] }
-tokio = { version = "1.54", features = ["rt", "macros", "fs", "sync"] }
+tokio = { version = "1.54", features = ["rt", "macros", "fs", "sync", "time"] }
 ts-rs = "12.0"
 
 # the dialog plugin's own panel library: it can pick files and folders at once

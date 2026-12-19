@@ -29,6 +29,10 @@ const COMMANDS: &[&str] = &[
     "change_create_folder",
     "create_archive",
     "open_job",
+    "update_state",
+    "install_update",
+    "restart_to_update",
+    "update_notes",
 ];
 
 fn main() {
