@@ -30,6 +30,7 @@
     "allow-update-state",
     "allow-install-update",
     "allow-restart-to-update",
-    "allow-update-notes"
+    "allow-update-notes",
+    "allow-after-open"
   ]
 }

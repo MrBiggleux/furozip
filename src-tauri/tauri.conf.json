@@ -66,6 +66,9 @@
     "externalBin": [
       "binaries/7zz"
     ],
+    "resources": {
+      "gen/services/": ""
+    },
     "category": "Utility",
     "copyright": "© 2026 Furozip contributors. 7-Zip © Igor Pavlov.",
     "macOS": {

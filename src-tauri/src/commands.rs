@@ -16,7 +16,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 use crate::create::{CreateOptions, OfferId};
 use crate::jobs::{self, CreateJob, ExtractTarget, JobEvent, JobId, JobKind};
 use crate::prefs::{Layout, Preferences};
-use crate::session::{ArchiveEvent, Inspection, SessionId, Target, ViewId, ViewInfo};
+use crate::session::{AfterOpen, ArchiveEvent, Inspection, SessionId, Target, ViewId, ViewInfo};
 use crate::state::AppState;
 use crate::update::{self, UpdateEvent};
 
@@ -165,7 +165,7 @@ pub async fn unlock<R: Runtime>(
 }
 
 /// Extract the whole archive or a selection: Rust asks where with the folder
-/// panel, then reports on `events`. `false`: nothing started (panel cancelled,
+/// panel (or, for `Here`, writes next to the archive), then reports on `events`. `false`: nothing started (panel cancelled,
 /// selection gone, another job running). `PasswordRequired`: call `unlock`,
 /// then try again.
 #[tauri::command]
@@ -179,15 +179,22 @@ pub async fn extract<R: Runtime>(
     if state.jobs.busy() {
         return Ok(false);
     }
-    let Some(target) = state.sessions.selection(session, &target) else {
+    let Some(selected) = state.sessions.selection(session, &target) else {
         return Ok(false);
     };
+    let here = matches!(target, ExtractTarget::Here);
+    let target = selected;
     // asked before the folder panel, not after
     if target.password.is_none() && extract::needs_password(&target.archive, &target.what) {
         return Err(AppError::PasswordRequired);
     }
-    let Some(destination) = jobs::pick_destination(&app, &target.archive).await else {
-        return Ok(false);
+    let destination = if here {
+        jobs::here_destination(&target.archive)?
+    } else {
+        let Some(folder) = jobs::pick_destination(&app, &target.archive).await else {
+            return Ok(false);
+        };
+        folder
     };
     let shown = destination
         .file_name()
@@ -465,4 +472,11 @@ pub fn update_notes(state: State<'_, AppState>) -> Result<(), AppError> {
     };
     tauri_plugin_opener::open_url(update::notes_url(&version), None::<&str>)
         .map_err(|e| AppError::io("browser", e))
+}
+
+/// What the Finder asked for when it opened this archive (Services menu):
+/// extract it at once. Answered once per session; `None` otherwise.
+#[tauri::command]
+pub fn after_open(state: State<'_, AppState>, session: SessionId) -> Option<AfterOpen> {
+    state.sessions.take_after_open(session)
 }

@@ -4,6 +4,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef } from "react";
 import type { About } from "./bindings/About";
+import type { AfterOpen } from "./bindings/AfterOpen";
 import type { ArchiveEvent } from "./bindings/ArchiveEvent";
 import type { ConflictChoice } from "./bindings/ConflictChoice";
 import type { CreateOffer } from "./bindings/CreateOffer";
@@ -24,6 +25,7 @@ import type { ViewInfo } from "./bindings/ViewInfo";
 
 export type {
   About,
+  AfterOpen,
   ArchiveEvent,
   ConflictChoice,
   CreateOffer,
@@ -120,6 +122,8 @@ export const commands = {
    */
   createArchive: (offer: number, options: CreateOptions, password: string | null, events: Channel<JobEvent>) =>
     invoke<boolean>("create_archive", { offer, options, password, events }),
+  /** Asked once when an archive is shown: the Finder opened it to be extracted. */
+  afterOpen: (session: number) => invoke<AfterOpen | null>("after_open", { session }),
   /** Opens the archive a finished creation wrote. */
   openJob: (job: number) => invoke<void>("open_job", { job }),
   /** The update offered, downloading or installed, for a window that loads after the event. */

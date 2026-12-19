@@ -995,6 +995,7 @@ name = "furozip"
 version = "0.1.0"
 dependencies = [
  "furozip-core",
+ "furozip-finder",
  "rfd",
  "serde",
  "serde_json",
@@ -1026,6 +1027,15 @@ dependencies = [
  "ts-rs",
  "unicode-normalization",
  "zeroize",
+]
+
+[[package]]
+name = "furozip-finder"
+version = "0.1.0"
+dependencies = [
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
 ]
 
 [[package]]

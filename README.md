@@ -6,7 +6,9 @@ A desktop archive explorer for macOS, in the spirit of 7-Zip. The name comes
 from the *furoshiki*, the Japanese wrapping cloth.
 
 Open, browse, preview and extract ZIP, 7z, RAR, TAR and many other formats;
-create ZIP, 7z and TAR archives, encrypted with AES-256 if you wish. For Macs
+create ZIP, 7z and TAR archives, encrypted with AES-256 if you wish. In the
+Finder, right-click › Services offers « Compress with Furozip » on any
+selection, and « Extract Here » or « Extract with Furozip… » on an archive. For Macs
 with Apple silicon, macOS 14 or later: download the disk image from the
 [releases](https://github.com/MrBiggleux/furozip/releases). From version 0.2,
 Furozip updates itself: it offers each new release, signed, and installs it
@@ -15,6 +17,8 @@ when you say so.
 ## Principles
 
 - React displays, Rust decides, `7zz` works. The web view never touches the disk.
+- No `unsafe` Rust, except the small Objective-C bridge for the Finder's
+  services (`crates/finder`).
 - Every archive is hostile until proven otherwise.
 - Passwords travel to `7zz` through stdin only and are wiped from memory on close.
 
@@ -40,6 +44,9 @@ cargo run --release -p furozip-core --example gen_fixtures -- ~/Desktop/fixtures
 (`tree`), the safety checks (`safety`), extraction through a staging folder with
 conflicts and cancellation (`extract`, `staging`), passwords (`secret`), errors
 (`error`) and the private temporary folder (`temp`).
+
+`crates/finder` receives the Finder's Services (declared in
+`src-tauri/Info.plist`; `build.rs` translates their names from `src/i18n`).
 
 `src-tauri` is the shell: window, native menus, preferences, updates
 (`update.rs`), and the only commands the web view may call (`build.rs` +

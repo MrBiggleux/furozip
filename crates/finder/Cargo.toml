@@ -1,0 +1,37 @@
+[package]
+name = "furozip-finder"
+description = "Furozip's Finder services (right-click › Services): the only crate with unsafe code, a thin Objective-C bridge. Empty outside macOS."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+  "std",
+  "NSArray",
+  "NSDictionary",
+  "NSEnumerator",
+  "NSObject",
+  "NSString",
+  "NSURL",
+  "NSValue",
+] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+  "std",
+  "NSApplication",
+  "NSPasteboard",
+  "NSResponder",
+] }
+
+# Not `workspace = true`: the workspace forbids unsafe code, and calling AppKit
+# needs it. It stays here, behind a safe API, and nowhere else.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "warn"

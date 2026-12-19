@@ -445,6 +445,34 @@ Applications from its disk image.
       Furozip to Applications first.
 - [ ] Réduire les animations: the card only fades in.
 
+## Step 13: Finder services (macOS)
+
+macOS registers the services of an app in Applications. After installing a new
+build, the list may need a refresh:
+
+```bash
+/System/Library/CoreServices/pbs -update
+```
+
+- [ ] Right-click a few files and a folder in the Finder › Services (or « Actions
+      rapides » › « Personnaliser… » if the submenu is hidden): « Compresser avec
+      Furozip ». Furozip comes to the front with the creation form, the selection
+      listed, the archive to be saved next to it. Same with Furozip not running.
+- [ ] On a `.zip` holding several files: « Extraire ici avec Furozip ». A folder named
+      after the archive appears next to it (« Photos 2 » if « Photos » exists) with
+      the files; the job card shows the progress.
+- [ ] On a `.zip` holding a single folder: the folder appears next to the archive, not
+      inside another one. Extract it again: the conflict dialog asks.
+- [ ] On a `.7z`, a `.rar` and a `.tar.gz`: the two « Extraire » services are there too.
+      (If one is missing, its type is unknown to macOS: note which.)
+- [ ] « Extraire avec Furozip… » asks where with the folder panel.
+- [ ] A 7z with hidden names: the window asks for the password, then extracts.
+      Content-only encryption: the password dialog appears, then it extracts.
+- [ ] An archive with an unsafe entry: it opens with the warning, nothing extracted.
+- [ ] System language in English, then French: the service names follow.
+- [ ] Réglages Système › Clavier › Raccourcis clavier › Services › Fichiers et dossiers:
+      the three Furozip services are listed and checked.
+
 ## Acceptance criteria (V1)
 
 | Criterion | Where it is verified |

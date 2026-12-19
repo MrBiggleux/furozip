@@ -53,6 +53,8 @@ pub fn run() {
             });
             apply_preferences(app.handle())?;
             update::start(app.handle());
+            let handle = app.handle().clone();
+            furozip_finder::register(move |request| on_service(&handle, request));
             // a file given on the command line (`npm run tauri dev -- -- some.zip`)
             if let Some(path) = std::env::args_os()
                 .skip(1)
@@ -96,6 +98,7 @@ pub fn run() {
             commands::install_update,
             commands::restart_to_update,
             commands::update_notes,
+            commands::after_open,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Furozip")
@@ -134,6 +137,28 @@ pub(crate) fn pick_archive<R: Runtime>(app: &AppHandle<R>) {
             session::open(&handle, path);
         }
     });
+}
+
+/// A Finder service (right-click › Services) chosen on some files. The app
+/// comes to the front: the creation form, or the archive being extracted.
+fn on_service<R: Runtime>(app: &AppHandle<R>, request: furozip_finder::Request) {
+    use furozip_finder::Action;
+    use session::AfterOpen;
+
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+    let then = match request.action {
+        Action::Compress => return create::offer(app, request.paths),
+        Action::ExtractHere => AfterOpen::ExtractHere,
+        Action::ExtractTo => AfterOpen::ExtractTo,
+    };
+    // one archive at a time, like the window: the first one chosen
+    if let Some(path) = request.paths.into_iter().find(|p| p.is_file()) {
+        session::open_then(app, path, Some(then));
+    }
 }
 
 /// Theme and menu from the current choices.

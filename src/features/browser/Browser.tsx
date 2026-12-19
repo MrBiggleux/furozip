@@ -15,6 +15,7 @@ import {
   type ArchiveSummary,
   commands,
   type ExtractTarget,
+  inTauri,
   type Layout,
   type NodeId,
   type Sort,
@@ -124,9 +125,9 @@ export function Browser({ session, summary, jobs, layout }: Props) {
   const selected = selection.selected.size;
   const canExtract = unsafe === 0 && !jobs.busy;
 
-  const extract = (what: "all" | "selection") => {
+  const extract = (what: "all" | "here" | "selection") => {
     if (!canExtract) return;
-    let target: ExtractTarget = { kind: "all" };
+    let target: ExtractTarget = { kind: what === "here" ? "here" : "all" };
     if (what === "selection") {
       if (!view || selected === 0) return;
       target = { kind: "selection", view: view.view, ranges: toRanges(selection.selected) };
@@ -138,6 +139,22 @@ export function Browser({ session, summary, jobs, layout }: Props) {
     if (action === "extractAll") extract("all");
     else if (action === "extractSelection") extract("selection");
   });
+
+  // Opened from the Finder's Services menu to be extracted: do it now. Rust
+  // answers once per archive, so StrictMode's second mount finds nothing.
+  const latestExtract = useRef(extract);
+  useEffect(() => {
+    latestExtract.current = extract;
+  });
+  useEffect(() => {
+    if (!inTauri) return;
+    commands.afterOpen(session).then(
+      (then) => {
+        if (then) latestExtract.current(then === "extractHere" ? "here" : "all");
+      },
+      () => {},
+    );
+  }, [session]);
 
   // the toolbar button: what is selected, or everything (as in 7-Zip)
   const extractHint = selected > 0 ? t("toolbar.extractSelection") : t("toolbar.extractAll");

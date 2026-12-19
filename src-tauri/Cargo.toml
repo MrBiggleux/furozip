@@ -18,6 +18,7 @@ tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
 furozip-core = { path = "../crates/core" }
+furozip-finder = { path = "../crates/finder" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sys-locale = "0.3"

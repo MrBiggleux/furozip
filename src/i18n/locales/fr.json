@@ -248,5 +248,8 @@
   "menu.zoom": "Réduire/agrandir",
   "native.extractTo": "Extraire vers",
   "native.compress": "Choisir quoi compresser",
-  "native.saveIn": "Enregistrer l’archive dans"
+  "native.saveIn": "Enregistrer l’archive dans",
+  "service.compress": "Compresser avec Furozip",
+  "service.extractHere": "Extraire ici avec Furozip",
+  "service.extractTo": "Extraire avec Furozip…"
 }
