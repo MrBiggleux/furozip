@@ -1,0 +1,139 @@
+# Checks every push to main and every pull request; builds an unsigned app
+# for macOS that can be downloaded from the run's « Artifacts » to try a change.
+#
+# Needs no secret, so it also runs for pull requests from forks. The signed,
+# notarized build is release.yml's job, on a `v*` tag only.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# a new push to the same branch or pull request replaces the run in progress
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  checks:
+    name: Checks (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # WebKitGTK and friends: the Tauri shell compiles on Linux too
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup component add rustfmt clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Fetch and verify 7zz
+        run: scripts/fetch-7zz.sh
+
+      - name: Install
+        run: npm ci
+
+      - name: UI
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Rust tests
+        run: cargo test --workspace --locked
+
+      # ts-rs rewrites src/ipc/bindings during `cargo test`: they must be committed
+      - name: TypeScript bindings are up to date
+        run: |
+          if [ -n "$(git status --porcelain -- src/ipc/bindings)" ]; then
+            git status --short -- src/ipc/bindings
+            git diff -- src/ipc/bindings
+            echo "::error::src/ipc/bindings changed: run cargo test and commit them"
+            exit 1
+          fi
+
+  macos:
+    name: macOS build (Apple Silicon, unsigned)
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      TARGET: aarch64-apple-darwin
+      BUNDLE: target/aarch64-apple-darwin/release/bundle
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add "$TARGET"
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Fetch and verify 7zz
+        run: scripts/fetch-7zz.sh "$TARGET"
+
+      - name: Install
+        run: npm ci
+
+      # the engine tests against the 7zz that ships, on the system it ships for
+      - name: Rust tests
+        run: cargo test --workspace --locked
+
+      # No Developer ID here: the app is only signed ad hoc, so macOS asks to
+      # confirm the first opening (right-click › Open). No updater archive
+      # either, which needs the release's private key.
+      - name: Build
+        run: npx tauri build --ci --target "$TARGET" --bundles app,dmg
+
+      - name: Name the disk image
+        run: |
+          dmg="$(ls "$BUNDLE"/dmg/*.dmg)"
+          short="${GITHUB_SHA::7}"
+          mv "$dmg" "$RUNNER_TEMP/Furozip-$short-aarch64-unsigned.dmg"
+          echo "DMG=$RUNNER_TEMP/Furozip-$short-aarch64-unsigned.dmg" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Furozip-macos-aarch64-unsigned
+          path: ${{ env.DMG }}
+          if-no-files-found: error
+          retention-days: 14
