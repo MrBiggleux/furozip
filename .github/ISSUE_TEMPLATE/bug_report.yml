@@ -1,0 +1,35 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! For a security problem, please do not use this form: see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: archive
+    attributes:
+      label: The archive
+      description: Its format (ZIP, 7z, RAR…), size, whether it is encrypted, and how it was made if you know. Never attach a private file.
+  - type: input
+    id: furozip
+    attributes:
+      label: Furozip version
+      description: Furozip › About Furozip
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "macOS 26.1"
+    validations:
+      required: true
