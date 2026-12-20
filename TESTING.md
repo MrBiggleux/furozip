@@ -449,11 +449,19 @@ Applications from its disk image.
 ## Step 13: Finder services (macOS)
 
 macOS registers the services of an app in Applications. After installing a new
-build, the list may need a refresh:
+build, refresh the list, then relaunch the Finder, which otherwise keeps its
+right-click menu until the next login:
 
 ```bash
 /System/Library/CoreServices/pbs -update
 ```
+
+```bash
+killall Finder
+```
+
+`pbs -dump | grep -A12 furozip` shows what macOS registered: the three services,
+with their names in the system's language.
 
 - [ ] Right-click a few files and a folder in the Finder › Services (or « Actions
       rapides » › « Personnaliser… » if the submenu is hidden): « Compresser avec
