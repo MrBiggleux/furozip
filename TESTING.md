@@ -228,7 +228,8 @@ mkdir -p ~/Desktop/fz7/Vacances/Été && cd ~/Desktop/fz7
 printf 'crème brûlée\n' > Vacances/Été/recette.txt
 cp /System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericFolderIcon.icns Vacances/
 mkfile -n 200m Vacances/gros.bin
-touch Vacances/.DS_Store && mkdir -p Vacances/__MACOSX && touch Vacances/__MACOSX/._gros.bin
+touch Vacances/.DS_Store Vacances/._gros.bin
+mkdir -p Vacances/__MACOSX && touch Vacances/__MACOSX/._gros.bin
 ln -s Été/recette.txt Vacances/lien.txt
 printf 'un\n' > Note.txt
 ```
@@ -240,10 +241,12 @@ printf 'un\n' > Note.txt
 - [ ] Each format adds its extension next to the name; TAR greys out « Compression ».
 - [ ] Create a ZIP: a card shows the progress and the file being added (a name, never a
       path), then « « Vacances.zip » créée » with its size. « Afficher dans le Finder »
-      selects it; « Ouvrir » opens it in Furozip: no `.DS_Store`, no `__MACOSX`, `Été`
-      and `recette.txt` spelled right, `lien.txt` a link.
+      selects it; « Ouvrir » opens it in Furozip: no `.DS_Store`, no `._gros.bin`, no
+      `__MACOSX` (even with Présentation › Afficher les fichiers macOS), `Été` and
+      `recette.txt` spelled right, `lien.txt` a link.
 - [ ] Create again: « Vacances 2.zip », the first one untouched.
-- [ ] Untick « Exclure les fichiers macOS »: `.DS_Store` and `__MACOSX` are in the archive.
+- [ ] Untick « Exclure les fichiers macOS »: `.DS_Store`, `._gros.bin` and `__MACOSX` are
+      in the archive (Présentation › Afficher les fichiers macOS to see them).
 - [ ] 7z with a password: two fields; « Créer » stays off until both match, « Les deux mots
       de passe diffèrent » when they do not. « Masquer aussi les noms » is ticked. Opening
       the result asks for the password before listing anything; « Chiffrement faible » is
@@ -511,6 +514,31 @@ a draft release or of a CI run's « Artifacts ».
 - [ ] Same checks with the ARM64 packages (`_arm64.deb`, `_aarch64.AppImage`,
       `.aarch64.rpm`).
 
+## Step 15: macOS files (macOS)
+
+A ZIP as the Finder writes it, with its `__MACOSX` folder:
+
+```bash
+mkdir -p ~/Desktop/fz15 && cd ~/Desktop/fz15
+mkdir Photos && printf 'a\n' > Photos/a.txt && xattr -w com.example.note x Photos/a.txt
+ditto -c -k --sequesterRsrc --keepParent Photos Photos.zip
+rm -r Photos && zipinfo -1 Photos.zip
+```
+
+`zipinfo` lists `__MACOSX/Photos/._a.txt` next to `Photos/a.txt`.
+
+- [ ] Open `Photos.zip`: only `Photos` at the root, `a.txt` inside; the sidebar has no
+      `__MACOSX`; searching « a.txt » finds one item.
+- [ ] Présentation › Afficher les fichiers macOS (⇧⌘.): `__MACOSX` appears in the list and
+      the sidebar, search finds `._a.txt` too; the menu item is checked. Again: hidden.
+- [ ] Go into `__MACOSX/Photos`, then hide the macOS files: the list goes back to the
+      archive's root.
+- [ ] Hidden, « Extraire ici »: `Photos/a.txt` lands next to the archive, no `__MACOSX`,
+      no folder around it.
+- [ ] Shown, « Extraire ici »: a « Photos 2 » folder holds `Photos` and `__MACOSX`, with
+      no third « Photos » folder in between.
+- [ ] Quit and relaunch: the choice is kept.
+
 ## Acceptance criteria (V1)
 
 | Criterion | Where it is verified |
@@ -532,4 +560,5 @@ a draft release or of a CI run's « Artifacts ».
 | Fully usable from the keyboard | UI: native dialogs (`useModal` gives the focus back), radios and buttons; app: step 3 to step 8 checks above |
 | Installs on a fresh account without a Gatekeeper alert | CI: `release.yml` fails unless `codesign`, `stapler` and `spctl` accept the app, `7zz` and the disk image (hardened runtime, timestamp, one team); app: step 9 checks above |
 | Updates install only when signed with Furozip's key | plugin: minisign check before anything is replaced; CI: `release.yml` checks the updater archive's key id against `plugins.updater.pubkey` and that the app inside it is signed, notarized and stapled; app: step 12 checks above |
+| ZIPs without macOS litter for Windows, none of it shown or extracted | core: `every_format_round_trips_names_bytes_and_links` (`.DS_Store`, `._name`, `__MACOSX` left out), `finder_files_stay_when_asked`, `mac_files_are_hidden_unless_asked`, `macos_files_stay_behind_unless_shown`; app: step 7 and step 15 checks above |
 | Everything else | added as the steps land |

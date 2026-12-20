@@ -9,7 +9,9 @@ Open, browse, preview and extract ZIP, 7z, RAR, TAR and many other formats;
 create ZIP, 7z and TAR archives, encrypted with AES-256 if you wish. In the
 Finder, a right-click offers « Compress with Furozip » on any selection, and
 « Extract Here with Furozip » or « Extract with Furozip… » on an archive, at the
-bottom of the menu or in its « Services » submenu.
+bottom of the menu or in its « Services » submenu. What only macOS uses
+(`.DS_Store`, `._*`, `__MACOSX`) stays out of the archives it creates, and out
+of sight and of the extracted files in those it opens (View › Show macOS Files).
 
 ## Install
 

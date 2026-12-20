@@ -18,7 +18,7 @@ use furozip_core::extract::{
 };
 use furozip_core::secret::Password;
 use furozip_core::staging::Journal;
-use furozip_core::tree::{NodeId, RowKind};
+use furozip_core::tree::{MacFiles, NodeId, RowKind};
 
 fn engine(sb: &Sandbox) -> Engine {
     let scratch = sb.root.join("scratch");
@@ -139,6 +139,27 @@ async fn extract_with(
     reporter: &mut Script,
     cancel: &CancellationToken,
 ) -> furozip_core::Result<Extracted> {
+    extract_request(
+        sb,
+        archive,
+        selection,
+        password,
+        MacFiles::Hide,
+        reporter,
+        cancel,
+    )
+    .await
+}
+
+async fn extract_request(
+    sb: &Sandbox,
+    archive: &Archive,
+    selection: Selection,
+    password: Option<&Password>,
+    mac_files: MacFiles,
+    reporter: &mut Script,
+    cancel: &CancellationToken,
+) -> furozip_core::Result<Extracted> {
     let journal = Journal::new(sb.root.join("state/staging.txt"));
     let result = extract(
         &engine(sb),
@@ -147,6 +168,7 @@ async fn extract_with(
             selection,
             destination: &sb.dest(),
             password,
+            mac_files,
         },
         &journal,
         reporter,
@@ -243,6 +265,91 @@ async fn several_items_at_the_root_get_a_folder_named_after_the_archive() {
     let done = extract_all(&sb, &archive).await;
     assert_eq!(done.top_level, [sb.dest().join("Photos 2")]);
     assert_eq!(read(sb.dest().join("Photos")), "a file");
+}
+
+#[tokio::test]
+async fn macos_files_stay_behind_unless_shown() {
+    let sb = Sandbox::new();
+    // as the Finder's « Compress » writes it, plus a stray `.DS_Store`
+    files(
+        &sb,
+        &[
+            ("Photos/a.jpg", "a"),
+            ("Photos/._a.jpg", "attributes"),
+            ("Photos/.DS_Store", "view"),
+            ("__MACOSX/Photos/._a.jpg", "attributes"),
+        ],
+    );
+    archive_files(&sb, "../in/Finder.zip", &["Photos", "__MACOSX"]);
+    let archive = open(&sb, "Finder.zip").await;
+
+    // `__MACOSX` hidden: one item at the root, which goes straight in
+    let done = extract_all(&sb, &archive).await;
+    assert_eq!(tree(&sb.dest()), ["Photos/a.jpg"]);
+    assert_eq!((done.written, done.skipped), (1, 0));
+    assert_eq!(done.top_level, [sb.dest().join("Photos")]);
+
+    sb.reset_dest();
+    let done = extract_request(
+        &sb,
+        &archive,
+        Selection::All,
+        None,
+        MacFiles::Show,
+        &mut Script::default(),
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    let mut written = tree(&sb.dest());
+    written.sort();
+    assert_eq!(
+        written,
+        [
+            "Finder/Photos/.DS_Store",
+            "Finder/Photos/._a.jpg",
+            "Finder/Photos/a.jpg",
+            "Finder/__MACOSX/Photos/._a.jpg",
+        ]
+    );
+    assert_eq!(done.written, 4);
+}
+
+/// « Extract Here » with several items: the app makes the folder, then
+/// selects what the root shows, which lands as is, `__MACOSX` left out.
+#[tokio::test]
+async fn the_items_shown_at_the_root_land_without_a_second_folder() {
+    let sb = Sandbox::new();
+    files(
+        &sb,
+        &[
+            ("a.txt", "a"),
+            ("dir/b.txt", "b"),
+            ("__MACOSX/._a.txt", "attributes"),
+        ],
+    );
+    archive_files(&sb, "../in/Photos.zip", &["a.txt", "dir", "__MACOSX"]);
+    let archive = open(&sb, "Photos.zip").await;
+    let shown: Vec<NodeId> = archive
+        .tree
+        .shown_children(NodeId::ROOT, MacFiles::Hide)
+        .collect();
+    assert_eq!(shown.len(), 2);
+
+    let done = extract_to(
+        &sb,
+        &archive,
+        Selection::Entries {
+            base: NodeId::ROOT,
+            nodes: shown,
+        },
+        &mut Script::default(),
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(tree(&sb.dest()), ["a.txt", "dir/b.txt"]);
+    assert_eq!(done.written, 2);
 }
 
 /// The decoys of `engine_extract`: same names at several levels, wildcards.

@@ -5,4 +5,8 @@ import type { ViewMode } from "./ViewMode";
  * The side panels: shown or not (View menu, toolbar) and their widths
  * (dragged in the window), and the view mode.
  */
-export type Layout = { sidebar: boolean, inspector: boolean, sidebarWidth: number, inspectorWidth: number, mode: ViewMode, };
+export type Layout = { sidebar: boolean, inspector: boolean, sidebarWidth: number, inspectorWidth: number, mode: ViewMode, 
+/**
+ * `.DS_Store`, `._name` and `__MACOSX` are listed and extracted.
+ */
+macFiles: boolean, };

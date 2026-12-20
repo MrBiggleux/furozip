@@ -83,6 +83,13 @@ impl ListFile {
         arg.push(self.0.path());
         arg
     }
+
+    /// `-xr@<path>`: the names are left out at every depth.
+    pub fn exclude_recursive_arg(&self) -> OsString {
+        let mut arg = OsString::from("-xr@");
+        arg.push(self.0.path());
+        arg
+    }
 }
 
 impl Engine {

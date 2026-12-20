@@ -92,6 +92,18 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     }
 }
 
+/// What only macOS uses, and other systems show as clutter: the Finder's
+/// `.DS_Store`, the AppleDouble `._name` files that carry a file's extended
+/// attributes on disks without them (FAT, exFAT, SMB), and the `__MACOSX`
+/// folder where the Finder's own archiver stores those.
+pub fn is_mac_extra(name: &str, is_dir: bool) -> bool {
+    if is_dir {
+        name == "__MACOSX"
+    } else {
+        name == ".DS_Store" || (name.len() > 2 && name.starts_with("._"))
+    }
+}
+
 fn take_number(it: &mut std::iter::Peekable<std::str::Chars<'_>>) -> String {
     let mut digits = String::new();
     while let Some(c) = it.peek().copied().filter(char::is_ascii_digit) {
@@ -150,6 +162,18 @@ mod tests {
         assert_eq!(fold("Été Café"), "ete cafe");
         assert_eq!(fold("E\u{301}te\u{301}"), "ete");
         assert_eq!(fold("ÑANDÚ"), "nandu");
+    }
+
+    #[test]
+    fn mac_extras() {
+        assert!(is_mac_extra(".DS_Store", false));
+        assert!(is_mac_extra("._photo.jpg", false));
+        assert!(is_mac_extra("__MACOSX", true));
+        assert!(!is_mac_extra("__MACOSX", false));
+        assert!(!is_mac_extra(".DS_Store", true));
+        assert!(!is_mac_extra("._", false));
+        assert!(!is_mac_extra(".gitignore", false));
+        assert!(!is_mac_extra("photo._jpg", false));
     }
 
     #[test]

@@ -17,7 +17,7 @@ use furozip_core::create;
 use furozip_core::engine::{CancellationToken, Progress};
 use furozip_core::extract::{self, Conflict, Reporter, Request, Resolution, Selection};
 use furozip_core::secret::Password;
-use furozip_core::tree::{NodeId, Sort};
+use furozip_core::tree::{MacFiles, NodeId};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime};
@@ -272,22 +272,32 @@ pub async fn pick_destination<R: Runtime>(
     rx.await.ok().flatten()
 }
 
-/// Where « Extract Here » writes: next to the archive. A single item at its
-/// top goes straight there; several go into a new folder named after the
-/// archive (« 2 » added if the name is taken), as Archive Utility does.
-pub fn here_destination(archive: &Archive) -> Result<PathBuf, AppError> {
+/// Where « Extract Here » writes, and what: next to the archive. A single
+/// item at its top goes straight there; several go into a new folder named
+/// after the archive (« 2 » added if the name is taken), as Archive Utility
+/// does. They are then selected one by one, so that the extraction does not
+/// wrap them in a folder of its own a second time.
+pub fn here_destination(
+    archive: &Archive,
+    mac: MacFiles,
+) -> Result<(PathBuf, Selection), AppError> {
     let parent = archive
         .path
         .parent()
         .ok_or_else(|| AppError::io("destination", "the archive has no folder"))?;
-    if archive.tree.list(NodeId::ROOT, Sort::default(), None).len() <= 1 {
-        return Ok(parent.to_owned());
+    let shown: Vec<NodeId> = archive.tree.shown_children(NodeId::ROOT, mac).collect();
+    if shown.len() <= 1 {
+        return Ok((parent.to_owned(), Selection::All));
     }
     let name = folder_name(&archive.name);
     let folder = extract::free_name(parent, std::ffi::OsStr::new(&name), true)
         .map_err(|e| AppError::io("destination", e))?;
     std::fs::create_dir(&folder).map_err(|e| AppError::io("destination", e))?;
-    Ok(folder)
+    let selection = Selection::Entries {
+        base: NodeId::ROOT,
+        nodes: shown,
+    };
+    Ok((folder, selection))
 }
 
 /// « Photos » for `Photos.zip` and `Photos.tar.gz`.
@@ -354,6 +364,8 @@ pub fn start<R: Runtime>(
                         selection,
                         destination: &destination,
                         password: password.as_deref(),
+                        // what the list shows is what lands on disk
+                        mac_files: state.choices().layout.mac_files(),
                     },
                     &state.journal,
                     &mut reporter,

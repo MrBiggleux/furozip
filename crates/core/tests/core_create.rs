@@ -37,6 +37,8 @@ fn sources(sb: &Sandbox) -> Vec<PathBuf> {
     std::fs::write(photos.join("a*b?.txt"), "wildcards").unwrap();
     std::fs::write(photos.join("big.bin"), common::noise(200_000, 7)).unwrap();
     std::fs::write(photos.join(".DS_Store"), "finder").unwrap();
+    // AppleDouble, as a FAT or exFAT disk keeps big.bin's extended attributes
+    std::fs::write(photos.join("._big.bin"), "attributes").unwrap();
     std::fs::write(photos.join("__MACOSX/._big.bin"), "resource fork").unwrap();
     std::os::unix::fs::symlink("big.bin", photos.join("link")).unwrap();
     std::fs::write(files.join("notes.txt"), "notes").unwrap();
@@ -162,6 +164,7 @@ async fn finder_files_stay_when_asked() {
     extract_with_7zz(&path, &out, None);
     let all = tree(&out);
     assert!(all.contains(&"Photos/.DS_Store".to_owned()), "{all:?}");
+    assert!(all.contains(&"Photos/._big.bin".to_owned()), "{all:?}");
     assert!(
         all.contains(&"Photos/__MACOSX/._big.bin".to_owned()),
         "{all:?}"

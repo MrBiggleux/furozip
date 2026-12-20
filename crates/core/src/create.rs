@@ -100,7 +100,8 @@ pub struct Request<'a> {
     pub password: Option<&'a Password>,
     /// 7z only: the list of names is encrypted too (`-mhe=on`).
     pub hide_names: bool,
-    /// Leave out the Finder's `.DS_Store` files and `__MACOSX` folders.
+    /// Leave out what only macOS uses ([`crate::names::is_mac_extra`]):
+    /// `.DS_Store`, `._name` and `__MACOSX`.
     pub exclude_mac: bool,
 }
 
@@ -189,8 +190,17 @@ pub async fn create(
         exclude.push(own);
         common.push(exclude);
     }
+    // `-spd` takes `-xr!._*` literally: the AppleDouble files are named one
+    // by one instead, in a list file that lives until 7zz is done
+    let mut apple_double = None;
     if request.exclude_mac {
         common.extend(["-xr!.DS_Store", "-xr!__MACOSX"].map(OsString::from));
+        let names = apple_double_names(request.sources, cancel)?;
+        if !names.is_empty() {
+            let file = engine.list_file(names.iter().map(|n| n.as_bytes()))?;
+            common.push(file.exclude_recursive_arg());
+            apple_double = Some(file);
+        }
     }
 
     // names only: the UI never sees a path
@@ -263,6 +273,7 @@ pub async fn create(
         }
     };
     drop(list);
+    drop(apple_double);
     match output.status {
         Status::Ok => {}
         // an unreadable source: the archive would lack it
@@ -287,6 +298,53 @@ pub async fn create(
     let size = fs::metadata(&path).map_err(io)?.len();
     drop(staging);
     Ok(Created { path, size })
+}
+
+/// The distinct `._name` files found under the sources, links not followed.
+fn apple_double_names(
+    sources: &[PathBuf],
+    cancel: &CancellationToken,
+) -> Result<std::collections::BTreeSet<OsString>> {
+    let mut names = std::collections::BTreeSet::new();
+    // `.DS_Store` and `__MACOSX` have their own literal exclusions
+    let mut note = |path: &Path| {
+        if let Some(name) = path.file_name() {
+            let text = name.to_string_lossy();
+            if text.starts_with("._") && crate::names::is_mac_extra(&text, false) {
+                names.insert(name.to_owned());
+            }
+        }
+    };
+    let mut folders = Vec::new();
+    for source in sources {
+        match fs::symlink_metadata(source) {
+            Ok(meta) if meta.is_dir() => folders.push(source.clone()),
+            Ok(_) => note(source),
+            // 7zz reports it, by name
+            Err(_) => {}
+        }
+    }
+    while let Some(folder) = folders.pop() {
+        if cancel.is_cancelled() {
+            return Err(AppError::Cancelled);
+        }
+        // an unreadable folder: 7zz reports it, by name
+        let Ok(entries) = fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
+            let path = entry.path();
+            if is_dir {
+                if entry.file_name() != "__MACOSX" {
+                    folders.push(path);
+                }
+            } else {
+                note(&path);
+            }
+        }
+    }
+    Ok(names)
 }
 
 fn type_switch(format: Format) -> &'static str {

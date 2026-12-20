@@ -15,7 +15,7 @@ use common::zip::ZipEntry;
 use furozip_core::archive::{Archive, Opened};
 use furozip_core::engine::Engine;
 use furozip_core::listing;
-use furozip_core::tree::{NodeId, Sort, SortKey, Tree};
+use furozip_core::tree::{MacFiles, NodeId, Sort, SortKey, Tree};
 
 const FILES: usize = 100_000;
 
@@ -53,7 +53,7 @@ fn core_share_of_100k_files() {
     let tree = Tree::build(&parsed, "");
     let build = started.elapsed() - parse;
     let flat = tree.node(NodeId::ROOT).children[0];
-    let ids = tree.list(flat, Sort::default(), None);
+    let ids = tree.list(flat, Sort::default(), None, MacFiles::Hide);
     let rows = tree.rows(flat, &ids[..100]);
     let total = started.elapsed();
     println!(
@@ -72,12 +72,18 @@ fn core_share_of_100k_files() {
             descending: true,
         },
         None,
+        MacFiles::Hide,
     );
     budget("re-sort by size", started.elapsed(), 200);
     assert_eq!(tree.node(by_size[0]).size, Some(FILES as u64 - 1));
 
     let started = Instant::now();
-    let found = tree.list(NodeId::ROOT, Sort::default(), Some("n°9999"));
+    let found = tree.list(
+        NodeId::ROOT,
+        Sort::default(),
+        Some("n°9999"),
+        MacFiles::Hide,
+    );
     budget("recursive search", started.elapsed(), 200);
     assert_eq!(found.len(), 11, "9999 and 99990..=99999");
 }
@@ -100,7 +106,9 @@ async fn open_a_real_100k_zip() {
         panic!("open failed");
     };
     let flat = archive.tree.node(NodeId::ROOT).children[0];
-    let ids = archive.tree.list(flat, Sort::default(), None);
+    let ids = archive
+        .tree
+        .list(flat, Sort::default(), None, MacFiles::Hide);
     let _first_page = archive.tree.rows(flat, &ids[..100]);
     assert_eq!(ids.len(), FILES);
     // 7zz listing included; the UI's own share comes on top (step 4)
