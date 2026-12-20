@@ -12,7 +12,7 @@ use furozip_core::archive::{Access, Archive, Encryption, Opened};
 use furozip_core::engine::{CancellationToken, Engine, Progress, RunOptions, Status};
 use furozip_core::safety::UnsafeReason;
 use furozip_core::secret::Password;
-use furozip_core::tree::{NodeId, Sort};
+use furozip_core::tree::{MacFiles, NodeId, Sort};
 use furozip_core::{AppError, listing::EntryKind};
 
 const PASSWORD: &str = "correct horse ⚡";
@@ -58,7 +58,9 @@ fn opened(result: furozip_core::Result<Opened>) -> Box<Archive> {
 
 /// Names of a folder, sorted by name, as the UI would show them.
 fn names(archive: &Archive, dir: NodeId) -> Vec<String> {
-    let ids = archive.tree.list(dir, Sort::default(), None);
+    let ids = archive
+        .tree
+        .list(dir, Sort::default(), None, MacFiles::Hide);
     archive
         .tree
         .rows(dir, &ids)

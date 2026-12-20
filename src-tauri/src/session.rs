@@ -19,7 +19,7 @@ use furozip_core::extract::Selection;
 use furozip_core::inspect::{self, Details, Summary};
 use furozip_core::listing::EntryKind;
 use furozip_core::secret::Password;
-use furozip_core::tree::{Crumb, Folder, NodeId, Row, Sort};
+use furozip_core::tree::{Crumb, Folder, MacFiles, NodeId, Row, Sort};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use ts_rs::TS;
@@ -267,6 +267,7 @@ impl Sessions {
         dir: NodeId,
         sort: Sort,
         query: Option<&str>,
+        mac: MacFiles,
     ) -> Option<ViewInfo> {
         let mut inner = self.lock();
         inner.next += 1;
@@ -274,12 +275,18 @@ impl Sessions {
         let current = inner.current.as_mut().filter(|c| c.id == session)?;
         let archive = current.archive.clone()?;
         let tree = &archive.tree;
-        // a stale or wrong id falls back to the root rather than failing
+        // a stale or wrong id falls back to the root rather than failing, and
+        // so does a folder just hidden (inside `__MACOSX`)
         let dir = match tree.get(dir) {
-            Some(node) if node.kind == EntryKind::Dir => dir,
+            Some(node)
+                if node.kind == EntryKind::Dir
+                    && !tree.breadcrumb(dir).iter().any(|c| tree.hidden(c.id, mac)) =>
+            {
+                dir
+            }
             _ => NodeId::ROOT,
         };
-        let ids = tree.list(dir, sort, query);
+        let ids = tree.list(dir, sort, query, mac);
         let breadcrumb = tree
             .breadcrumb(dir)
             .into_iter()
@@ -361,10 +368,10 @@ impl Sessions {
     }
 
     /// The folders inside `dir`, for the sidebar.
-    pub fn folders(&self, session: SessionId, dir: NodeId) -> Option<Vec<Folder>> {
+    pub fn folders(&self, session: SessionId, dir: NodeId, mac: MacFiles) -> Option<Vec<Folder>> {
         let inner = self.lock();
         let current = inner.current.as_ref().filter(|c| c.id == session)?;
-        Some(current.archive.as_ref()?.tree.folders(dir))
+        Some(current.archive.as_ref()?.tree.folders(dir, mac))
     }
 
     /// The selected rows of a view: nothing selected describes the folder shown.
@@ -530,7 +537,7 @@ mod tests {
         );
         assert!(
             sessions
-                .open_view(first, NodeId::ROOT, Sort::default(), None)
+                .open_view(first, NodeId::ROOT, Sort::default(), None, MacFiles::Hide)
                 .is_none()
         );
         // still analysing: nothing to unlock yet

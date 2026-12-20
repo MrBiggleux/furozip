@@ -17,7 +17,7 @@ use std::time::Instant;
 use furozip_core::archive::{Archive, Opened};
 use furozip_core::engine::Engine;
 use furozip_core::secret::Password;
-use furozip_core::tree::{NodeId, RowKind, Sort, SortKey, Tree};
+use furozip_core::tree::{MacFiles, NodeId, RowKind, Sort, SortKey, Tree};
 
 const USAGE: &str = "usage: browse <archive> [--dir a/b] [--find text] \
 [--sort name|size|packed|modified] [--desc] [--limit N] [--password-stdin]";
@@ -227,7 +227,7 @@ async fn browse(args: Args) -> Result<(), String> {
         .collect();
     println!("\n{}", crumbs.join(" › "));
 
-    let ids = tree.list(dir, args.sort, args.find.as_deref());
+    let ids = tree.list(dir, args.sort, args.find.as_deref(), MacFiles::Hide);
     let shown = &ids[..ids.len().min(args.limit)];
     for row in tree.rows(dir, shown) {
         let kind = match row.kind {

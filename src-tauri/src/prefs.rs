@@ -7,6 +7,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use furozip_core::tree::MacFiles;
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 #[serde(rename_all = "camelCase")]
@@ -114,6 +116,8 @@ pub struct Layout {
     pub sidebar_width: u16,
     pub inspector_width: u16,
     pub mode: ViewMode,
+    /// `.DS_Store`, `._name` and `__MACOSX` are listed and extracted.
+    pub mac_files: bool,
 }
 
 impl Default for Layout {
@@ -124,11 +128,20 @@ impl Default for Layout {
             sidebar_width: 220,
             inspector_width: 300,
             mode: ViewMode::Details,
+            mac_files: false,
         }
     }
 }
 
 impl Layout {
+    pub fn mac_files(self) -> MacFiles {
+        if self.mac_files {
+            MacFiles::Show
+        } else {
+            MacFiles::Hide
+        }
+    }
+
     pub const SIDEBAR_WIDTHS: (u16, u16) = (160, 420);
     pub const INSPECTOR_WIDTHS: (u16, u16) = (220, 560);
 

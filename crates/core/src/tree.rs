@@ -116,6 +116,15 @@ pub struct Row {
     pub location: Option<String>,
 }
 
+/// Whether the files only macOS uses ([`names::is_mac_extra`]) are shown.
+/// Hidden by default: they are clutter, as they are in the Finder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MacFiles {
+    Show,
+    #[default]
+    Hide,
+}
+
 /// A folder in the sidebar tree.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[ts(export)]
@@ -359,19 +368,19 @@ impl Tree {
 
     /// Children of `dir`, or with a query every descendant whose name contains it
     /// (case- and accent-insensitive), sorted with directories first.
-    pub fn list(&self, dir: NodeId, sort: Sort, query: Option<&str>) -> Vec<NodeId> {
+    pub fn list(&self, dir: NodeId, sort: Sort, query: Option<&str>, mac: MacFiles) -> Vec<NodeId> {
         let query = query.map(names::fold).filter(|q| !q.is_empty());
         let mut ids: Vec<NodeId> = match &query {
-            None => self.node(dir).children.clone(),
+            None => self.shown_children(dir, mac).collect(),
             Some(q) => {
                 let mut found = Vec::new();
-                let mut stack: Vec<NodeId> = self.node(dir).children.clone();
+                // a hidden folder hides what it holds
+                let mut stack: Vec<NodeId> = self.shown_children(dir, mac).collect();
                 while let Some(id) = stack.pop() {
-                    let node = self.node(id);
-                    if node.fold.contains(q.as_str()) {
+                    if self.node(id).fold.contains(q.as_str()) {
                         found.push(id);
                     }
-                    stack.extend_from_slice(&node.children);
+                    stack.extend(self.shown_children(id, mac));
                 }
                 found
             }
@@ -399,23 +408,35 @@ impl Tree {
     }
 
     /// The folders directly inside `dir`, by name; empty for anything else.
-    pub fn folders(&self, dir: NodeId) -> Vec<Folder> {
-        let Some(node) = self.get(dir).filter(|n| n.kind == EntryKind::Dir) else {
+    pub fn folders(&self, dir: NodeId, mac: MacFiles) -> Vec<Folder> {
+        if self.get(dir).is_none_or(|n| n.kind != EntryKind::Dir) {
             return Vec::new();
-        };
+        }
         let is_dir = |id: &NodeId| self.node(*id).kind == EntryKind::Dir;
-        let mut ids: Vec<NodeId> = node.children.iter().copied().filter(is_dir).collect();
+        let mut ids: Vec<NodeId> = self.shown_children(dir, mac).filter(is_dir).collect();
         ids.sort_unstable_by(|a, b| self.compare(*a, *b, Sort::default()));
         ids.into_iter()
-            .map(|id| {
-                let node = self.node(id);
-                Folder {
-                    id,
-                    name: node.name.to_string(),
-                    has_folders: node.children.iter().any(is_dir),
-                }
+            .map(|id| Folder {
+                id,
+                name: self.node(id).name.to_string(),
+                has_folders: self.shown_children(id, mac).any(|c| is_dir(&c)),
             })
             .collect()
+    }
+
+    /// Whether `id` is one of the files only macOS uses, hidden with `mac`.
+    pub fn hidden(&self, id: NodeId, mac: MacFiles) -> bool {
+        let node = self.node(id);
+        mac == MacFiles::Hide && names::is_mac_extra(&node.name, node.kind == EntryKind::Dir)
+    }
+
+    /// The children of `dir` that `mac` shows, in listing order.
+    pub fn shown_children(&self, dir: NodeId, mac: MacFiles) -> impl Iterator<Item = NodeId> {
+        self.node(dir)
+            .children
+            .iter()
+            .copied()
+            .filter(move |&id| !self.hidden(id, mac))
     }
 
     /// Rows for a slice of a list built from `dir`.
@@ -505,7 +526,7 @@ mod tests {
     #[test]
     fn implicit_directories_and_late_dir_entries_merge() {
         let tree = sample();
-        let root = tree.list(NodeId::ROOT, Sort::default(), None);
+        let root = tree.list(NodeId::ROOT, Sort::default(), None, MacFiles::Hide);
         assert_eq!(names(&tree, &root), ["docs", "weird", "readme.md"]);
         let docs = root[0];
         assert!(
@@ -518,7 +539,7 @@ mod tests {
     #[test]
     fn directory_sizes_are_totals() {
         let tree = sample();
-        let docs = tree.list(NodeId::ROOT, Sort::default(), None)[0];
+        let docs = tree.list(NodeId::ROOT, Sort::default(), None, MacFiles::Hide)[0];
         assert_eq!(tree.node(docs).size, Some(240));
         assert_eq!(tree.node(NodeId::ROOT).size, Some(246));
     }
@@ -526,8 +547,8 @@ mod tests {
     #[test]
     fn natural_sort_dirs_first_and_descending() {
         let tree = sample();
-        let docs = tree.list(NodeId::ROOT, Sort::default(), None)[0];
-        let asc = tree.list(docs, Sort::default(), None);
+        let docs = tree.list(NodeId::ROOT, Sort::default(), None, MacFiles::Hide)[0];
+        let asc = tree.list(docs, Sort::default(), None, MacFiles::Hide);
         assert_eq!(names(&tree, &asc), ["Été", "file2.txt", "file10.txt"]);
         let by_size = tree.list(
             docs,
@@ -536,6 +557,7 @@ mod tests {
                 descending: true,
             },
             None,
+            MacFiles::Hide,
         );
         assert_eq!(names(&tree, &by_size), ["Été", "file2.txt", "file10.txt"]);
         let by_size_asc = tree.list(
@@ -545,6 +567,7 @@ mod tests {
                 descending: false,
             },
             None,
+            MacFiles::Hide,
         );
         assert_eq!(
             names(&tree, &by_size_asc),
@@ -555,9 +578,9 @@ mod tests {
     #[test]
     fn search_is_recursive_and_accent_insensitive() {
         let tree = sample();
-        let found = tree.list(NodeId::ROOT, Sort::default(), Some("ete"));
+        let found = tree.list(NodeId::ROOT, Sort::default(), Some("ete"), MacFiles::Hide);
         assert_eq!(names(&tree, &found), ["Été"]);
-        let found = tree.list(NodeId::ROOT, Sort::default(), Some("PHOTO"));
+        let found = tree.list(NodeId::ROOT, Sort::default(), Some("PHOTO"), MacFiles::Hide);
         let rows = tree.rows(NodeId::ROOT, &found);
         assert_eq!(rows[0].location.as_deref(), Some("docs/Été"));
     }
@@ -565,9 +588,9 @@ mod tests {
     #[test]
     fn raw_paths_round_trip_what_was_listed() {
         let tree = sample();
-        let found = tree.list(NodeId::ROOT, Sort::default(), Some("path"));
+        let found = tree.list(NodeId::ROOT, Sort::default(), Some("path"), MacFiles::Hide);
         assert_eq!(tree.raw_path(found[0]), b"./weird//path.txt");
-        let photo = tree.list(NodeId::ROOT, Sort::default(), Some("photo"))[0];
+        let photo = tree.list(NodeId::ROOT, Sort::default(), Some("photo"), MacFiles::Hide)[0];
         assert_eq!(tree.raw_path(photo), "docs/Été/photo.jpg".as_bytes());
         let crumbs: Vec<String> = tree
             .breadcrumb(tree.node(photo).parent)
@@ -589,7 +612,10 @@ mod tests {
             "x.tar",
         );
         assert_eq!(
-            names(&tree, &tree.list(NodeId::ROOT, Sort::default(), None)),
+            names(
+                &tree,
+                &tree.list(NodeId::ROOT, Sort::default(), None, MacFiles::Hide)
+            ),
             ["x.tar"]
         );
     }
@@ -598,7 +624,7 @@ mod tests {
     fn folders_for_the_sidebar() {
         let tree = sample();
         let names = |dir| {
-            tree.folders(dir)
+            tree.folders(dir, MacFiles::Hide)
                 .into_iter()
                 .map(|f| (f.name, f.has_folders))
                 .collect::<Vec<_>>()
@@ -607,7 +633,7 @@ mod tests {
             names(NodeId::ROOT),
             [("docs".to_owned(), true), ("weird".to_owned(), false)]
         );
-        let docs = tree.folders(NodeId::ROOT)[0].id;
+        let docs = tree.folders(NodeId::ROOT, MacFiles::Hide)[0].id;
         assert_eq!(names(docs), [("Été".to_owned(), false)]);
         let file = tree
             .ids()
@@ -617,9 +643,45 @@ mod tests {
     }
 
     #[test]
+    fn mac_files_are_hidden_unless_asked() {
+        let tree = Tree::build(
+            &Listing {
+                info: Default::default(),
+                entries: vec![
+                    entry("Photos/a.jpg", EntryKind::File, 1),
+                    entry("Photos/._a.jpg", EntryKind::File, 1),
+                    entry("Photos/.DS_Store", EntryKind::File, 1),
+                    entry("__MACOSX/Photos/._a.jpg", EntryKind::File, 1),
+                    entry(".DS_Store", EntryKind::File, 1),
+                ],
+            },
+            "x.zip",
+        );
+        let list = |dir, query, mac| names(&tree, &tree.list(dir, Sort::default(), query, mac));
+        assert_eq!(list(NodeId::ROOT, None, MacFiles::Hide), ["Photos"]);
+        assert_eq!(
+            list(NodeId::ROOT, None, MacFiles::Show),
+            ["__MACOSX", "Photos", ".DS_Store"]
+        );
+        let photos = tree.list(NodeId::ROOT, Sort::default(), None, MacFiles::Hide)[0];
+        assert_eq!(list(photos, None, MacFiles::Hide), ["a.jpg"]);
+        // search leaves hidden folders alone
+        assert_eq!(list(NodeId::ROOT, Some("a.jpg"), MacFiles::Hide), ["a.jpg"]);
+        assert_eq!(list(NodeId::ROOT, Some("a.jpg"), MacFiles::Show).len(), 3);
+        let folders = |mac| {
+            tree.folders(NodeId::ROOT, mac)
+                .into_iter()
+                .map(|f| f.name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(folders(MacFiles::Hide), ["Photos"]);
+        assert_eq!(folders(MacFiles::Show), ["__MACOSX", "Photos"]);
+    }
+
+    #[test]
     fn rows_serialise_in_camel_case() {
         let tree = sample();
-        let ids = tree.list(NodeId::ROOT, Sort::default(), None);
+        let ids = tree.list(NodeId::ROOT, Sort::default(), None, MacFiles::Hide);
         let json = serde_json::to_value(tree.rows(NodeId::ROOT, &ids[2..])).unwrap();
         assert_eq!(
             json,

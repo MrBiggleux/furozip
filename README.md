@@ -7,8 +7,11 @@ from the *furoshiki*, the Japanese wrapping cloth.
 
 Open, browse, preview and extract ZIP, 7z, RAR, TAR and many other formats;
 create ZIP, 7z and TAR archives, encrypted with AES-256 if you wish. In the
-Finder, right-click › Services offers « Compress with Furozip » on any
-selection, and « Extract Here » or « Extract with Furozip… » on an archive.
+Finder, a right-click offers « Compress with Furozip » on any selection, and
+« Extract Here with Furozip » or « Extract with Furozip… » on an archive, at the
+bottom of the menu or in its « Services » submenu. What only macOS uses
+(`.DS_Store`, `._*`, `__MACOSX`) stays out of the archives it creates, and out
+of sight and of the extracted files in those it opens (View › Show macOS Files).
 
 ## Install
 
@@ -24,6 +27,12 @@ The Linux packages need WebKitGTK 4.1 (Ubuntu 22.04, Debian 12, Fedora 36 or
 later); the `.deb` and `.rpm` pull it in, and register Furozip as an
 application that opens archives. The AppImage runs anywhere once made
 executable (`chmod +x`).
+
+On macOS, drag Furozip to Applications and open it once. A Finder that was
+already open does not show its right-click items until it is relaunched:
+Option-right-click the Finder in the Dock › Relaunch, or log out and back in.
+If they are still missing, check System Settings › Keyboard › Keyboard
+Shortcuts › Services › Files and Folders.
 
 From version 0.2, Furozip updates itself: it offers each new release, signed,
 and installs it when you say so. On Linux, the AppImage replaces itself; the

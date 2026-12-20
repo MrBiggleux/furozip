@@ -19,6 +19,7 @@ const EXTRACT_ALL: &str = "extractAll";
 const EXTRACT_SELECTION: &str = "extractSelection";
 const SIDEBAR: &str = "sidebar";
 const INSPECTOR: &str = "inspector";
+const MAC_FILES: &str = "mac-files";
 const APPEARANCE: &str = "appearance.";
 const PALETTE: &str = "palette.";
 const MODE: &str = "mode.";
@@ -227,6 +228,16 @@ pub fn build<R: Runtime>(
                 Some("Alt+Cmd+I"),
             )?,
             &sep()?,
+            // the Finder's shortcut for hidden files
+            &CheckMenuItem::with_id(
+                app,
+                MAC_FILES,
+                t("menu.macFiles"),
+                true,
+                choices.layout.mac_files,
+                Some("Shift+CmdOrCtrl+Period"),
+            )?,
+            &sep()?,
             &appearance,
             &palette,
             &language,
@@ -312,6 +323,8 @@ pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
         state.update(|c| c.layout.sidebar = !c.layout.sidebar)
     } else if id == INSPECTOR {
         state.update(|c| c.layout.inspector = !c.layout.inspector)
+    } else if id == MAC_FILES {
+        state.update(|c| c.layout.mac_files = !c.layout.mac_files)
     } else if id == SYSTEM_LANGUAGE {
         state.update(|c| c.language = None)
     } else if let Some(code) = id.strip_prefix(LANGUAGE) {

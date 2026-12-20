@@ -64,7 +64,7 @@ export function Browser({ session, summary, jobs, layout }: Props) {
   const [sort, setSort] = useState<Sort>({ key: "name", descending: false });
   const [search, setSearch] = useState("");
   const query = useDebounced(search.trim(), 150);
-  const view = useView(session, dir, sort, query);
+  const view = useView(session, dir, sort, query, layout.macFiles);
   const searchField = useRef<HTMLInputElement>(null);
 
   // The selection lives here, where the Extract button needs it. A new view
@@ -245,7 +245,14 @@ export function Browser({ session, summary, jobs, layout }: Props) {
         {layout.sidebar && (
           <>
             <nav className="sidebar" aria-label={t("sidebar.label")}>
-              <FolderTree session={session} archiveName={summary.name} breadcrumb={view?.breadcrumb ?? []} onGo={go} />
+              {/* a new key starts the tree afresh when macOS files are shown or hidden */}
+              <FolderTree
+                key={String(layout.macFiles)}
+                session={session}
+                archiveName={summary.name}
+                breadcrumb={view?.breadcrumb ?? []}
+                onGo={go}
+              />
             </nav>
             <Splitter
               side="left"

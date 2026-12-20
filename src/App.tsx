@@ -35,7 +35,7 @@ const browserPreferences: Preferences = {
   appearance: "system",
   palette: "ai",
   language: navigator.language.toLowerCase().startsWith("fr") ? "fr" : "en",
-  layout: { sidebar: true, inspector: true, sidebarWidth: 220, inspectorWidth: 300, mode: "details" },
+  layout: { sidebar: true, inspector: true, sidebarWidth: 220, inspectorWidth: 300, mode: "details", macFiles: false },
 };
 
 /** Rust owns the preferences: read them once, then follow the `preferences` event. */

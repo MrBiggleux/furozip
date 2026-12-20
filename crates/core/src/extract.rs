@@ -6,7 +6,9 @@
 //! 4. Tidy the staging folder: legacy names decoded, folder permissions made
 //!    usable, set-id bits dropped.
 //! 5. Check it again ([`safety::verify_staging`]): no link may lead outside.
-//! 6. Copy the archive's quarantine attribute to everything (macOS).
+//! 6. Leave out the files only macOS uses, unless they are shown
+//!    ([`MacFiles`]); copy the archive's quarantine attribute to everything
+//!    (macOS).
 //! 7. Move the result into place, folder by folder, asking about conflicts.
 //!
 //! Cancelling at any point kills 7zz, waits for it, then deletes the staging
@@ -38,7 +40,7 @@ use crate::names;
 use crate::safety;
 use crate::secret::Password;
 use crate::staging::{Journal, Staging};
-use crate::tree::{NodeId, RowKind, Tree};
+use crate::tree::{MacFiles, NodeId, RowKind, Tree};
 
 pub enum Selection {
     All,
@@ -54,6 +56,9 @@ pub struct Request<'a> {
     pub selection: Selection,
     pub destination: &'a Path,
     pub password: Option<&'a Password>,
+    /// Hidden: `.DS_Store`, `._name` and `__MACOSX` are left behind, as the
+    /// list leaves them out.
+    pub mac_files: MacFiles,
 }
 
 #[derive(Debug)]
@@ -182,12 +187,17 @@ pub async fn extract(
         staging.path().join(tree.display_path(NodeId::ROOT, base))
     };
     let quarantine = quarantine_of(&archive.path);
-    let total = prepare(staging.path(), &source, quarantine.as_deref())?;
+    let total = prepare(
+        staging.path(),
+        &source,
+        quarantine.as_deref(),
+        request.mac_files,
+    )?;
     if cancel.is_cancelled() {
         return Err(AppError::Cancelled);
     }
 
-    let several_at_root = tree.node(NodeId::ROOT).children.len() > 1;
+    let several_at_root = tree.shown_children(NodeId::ROOT, request.mac_files).count() > 1;
     if matches!(request.selection, Selection::All) && several_at_root {
         let (folder, created) =
             folder_for(&dest, &archive.name).map_err(|e| AppError::io("create folder", e))?;
@@ -345,7 +355,7 @@ async fn run_7zz(
 
 /// Steps 4 to 6 on the staging folder. Returns the number of files and links
 /// under `source`.
-fn prepare(staging: &Path, source: &Path, quarantine: Option<&[u8]>) -> Result<u32> {
+fn prepare(staging: &Path, source: &Path, quarantine: Option<&[u8]>, mac: MacFiles) -> Result<u32> {
     let io = |e: io::Error| AppError::io("check extracted files", e);
     tidy(staging).map_err(io)?;
     if fs::symlink_metadata(source).is_err() {
@@ -364,6 +374,17 @@ fn prepare(staging: &Path, source: &Path, quarantine: Option<&[u8]>) -> Result<u
         for entry in fs::read_dir(&dir).map_err(io)? {
             let entry = entry.map_err(io)?;
             let kind = entry.file_type().map_err(io)?;
+            // names are decoded by now, as the list shows them
+            if mac == MacFiles::Hide
+                && names::is_mac_extra(&entry.file_name().to_string_lossy(), kind.is_dir())
+            {
+                if kind.is_dir() {
+                    fs::remove_dir_all(entry.path()).map_err(io)?;
+                } else {
+                    fs::remove_file(entry.path()).map_err(io)?;
+                }
+                continue;
+            }
             if kind.is_dir() {
                 stack.push(entry.path());
             } else {

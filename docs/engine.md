@@ -200,7 +200,11 @@ conditions of step 5 below.
   literal (`-spd`, so `a*b?.txt` is a file, not a pattern) and the list file is UTF-8.
   Sources are given as absolute paths in a list file; 7zz stores each under its last
   component. ZIP adds `-mcu=on` (UTF-8 names flagged, read right by Windows and macOS).
-- **Exclusions.** `-xr!.DS_Store -xr!__MACOSX` by default, at any depth.
+- **Exclusions.** `-xr!.DS_Store -xr!__MACOSX` by default, at any depth. AppleDouble
+  files (`._name`, written by macOS on FAT, exFAT and SMB disks) cannot be matched with
+  `-xr!._*`: `-spd` makes the pattern literal. The sources are walked first (links not
+  followed) and the `._name` files found are listed by name in a list file passed as
+  `-xr@<list>`.
 - **Encryption.** ZIP: `-p -mem=AES256` (never ZipCrypto); 7z: `-p` and `-mhe=on` when names
   are hidden. The password goes through stdin like everywhere else. TAR refuses one.
 - **Tarballs.** A pipeline of two 7zz: `a -ttar -so -an @list` writes the tar to stdout,

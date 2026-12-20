@@ -61,9 +61,17 @@ pub fn set_layout<R: Runtime>(app: AppHandle<R>, layout: Layout) -> Result<(), A
         return Ok(());
     }
     // the View menu's check marks follow; a width alone needs no new menu
-    if (before.sidebar, before.inspector, before.mode)
-        != (layout.sidebar, layout.inspector, layout.mode)
-    {
+    if (
+        before.sidebar,
+        before.inspector,
+        before.mode,
+        before.mac_files,
+    ) != (
+        layout.sidebar,
+        layout.inspector,
+        layout.mode,
+        layout.mac_files,
+    ) {
         crate::apply_preferences(&app).map_err(|e| AppError::io("menu", e))?;
     }
     let _ = app.emit("preferences", state.preferences());
@@ -115,9 +123,13 @@ pub fn open_view(
     sort: Sort,
     query: Option<String>,
 ) -> Option<ViewInfo> {
-    state
-        .sessions
-        .open_view(session, dir, sort, query.as_deref())
+    state.sessions.open_view(
+        session,
+        dir,
+        sort,
+        query.as_deref(),
+        state.choices().layout.mac_files(),
+    )
 }
 
 /// Give the session its password. Hidden names: the archive is opened with
@@ -183,13 +195,16 @@ pub async fn extract<R: Runtime>(
         return Ok(false);
     };
     let here = matches!(target, ExtractTarget::Here);
-    let target = selected;
+    let mut target = selected;
     // asked before the folder panel, not after
     if target.password.is_none() && extract::needs_password(&target.archive, &target.what) {
         return Err(AppError::PasswordRequired);
     }
     let destination = if here {
-        jobs::here_destination(&target.archive)?
+        let mac = state.choices().layout.mac_files();
+        let (folder, selection) = jobs::here_destination(&target.archive, mac)?;
+        target.what = selection;
+        folder
     } else {
         let Some(folder) = jobs::pick_destination(&app, &target.archive).await else {
             return Ok(false);
@@ -353,7 +368,8 @@ pub fn open_job<R: Runtime>(app: AppHandle<R>, job: JobId) {
 /// The folders inside `dir`, for the sidebar. `None`: the session was replaced.
 #[tauri::command]
 pub fn folders(state: State<'_, AppState>, session: SessionId, dir: NodeId) -> Option<Vec<Folder>> {
-    state.sessions.folders(session, dir)
+    let mac = state.choices().layout.mac_files();
+    state.sessions.folders(session, dir, mac)
 }
 
 /// What the inspector shows for the selected rows (`[start, end)` ranges);
