@@ -71,9 +71,12 @@ export function JobPanel({ jobs }: { jobs: Jobs }) {
             {format.plural("job.done", state.written)}
             {state.skipped > 0 && ` · ${format.plural("job.skipped", state.skipped)}`}
           </p>
-          <button type="button" className="secondary" onClick={jobs.reveal}>
-            {t("job.reveal")}
-          </button>
+          {/* dropped in a Finder window, already on screen */}
+          {state.kind !== "drag" && (
+            <button type="button" className="secondary" onClick={jobs.reveal}>
+              {t("job.reveal")}
+            </button>
+          )}
           <button type="button" onClick={dismiss}>
             {t("job.close")}
           </button>

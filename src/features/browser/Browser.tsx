@@ -279,6 +279,7 @@ export function Browser({ session, summary, jobs, layout }: Props) {
             dispatch={dispatch}
             onOpenDir={go}
             onOpenFile={(index) => jobs.open(session, view.view, index)}
+            onDrag={(ranges) => jobs.drag(session, view.view, ranges)}
             onParent={parent}
             footer={footer}
           />
@@ -293,6 +294,7 @@ export function Browser({ session, summary, jobs, layout }: Props) {
             dispatch={dispatch}
             onOpenDir={go}
             onOpenFile={(index) => jobs.open(session, view.view, index)}
+            onDrag={(ranges) => jobs.drag(session, view.view, ranges)}
             onParent={parent}
             footer={footer}
           />

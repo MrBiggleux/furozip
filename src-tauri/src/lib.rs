@@ -95,6 +95,7 @@ pub fn run() {
             commands::view_rows,
             commands::extract,
             commands::open_entry,
+            commands::drag_out,
             commands::unlock,
             commands::set_layout,
             commands::thumbnail,

@@ -17,6 +17,11 @@ export interface Jobs {
   extract: (session: number, target: ExtractTarget) => void;
   open: (session: number, view: number, index: number) => void;
   /**
+   * Drags rows out of the window, while the mouse button is down. Nothing
+   * shows until they are dropped; then the extraction runs like any other.
+   */
+  drag: (session: number, view: number, ranges: Array<[number, number]>) => void;
+  /**
    * Creates an archive from a `create-request` offer. Resolves with the error
    * when Rust refuses it before starting (the form shows it), else `null`.
    */
@@ -41,6 +46,9 @@ function call(request: JobRequest, events: Channel<JobEvent>, password: string |
       return commands.extract(request.session, request.target, events);
     case "open":
       return commands.openEntry(request.session, request.view, request.index, events);
+    case "drag":
+      // never replayed: the button that started it is up by now
+      return Promise.resolve(false);
     case "create":
       return commands.createArchive(request.offer, request.options, password, events);
     default: {
@@ -109,6 +117,31 @@ export function useJobs(): Jobs {
     open: (session, view, index) => {
       if (!isBusy(state)) void launch({ kind: "open", session, view, index });
     },
+    drag: (session, view, ranges) => {
+      if (isBusy(state)) return;
+      runs.current += 1;
+      const run = runs.current;
+      if (channel.current) channel.current.onmessage = ignore;
+      // no job yet: the first event, at the drop, starts one
+      let dropped = false;
+      const events = new Channel<JobEvent>((event) => {
+        if (!dropped) {
+          dropped = true;
+          dispatch({ type: "start", run, kind: "drag" });
+        }
+        dispatch({ type: "event", run, event });
+      });
+      channel.current = events;
+      commands.dragOut(session, view, ranges, events).then(ignore, (reason: unknown) => {
+        const error = asAppError(reason);
+        dispatch({ type: "start", run, kind: "drag" });
+        if (error.kind === "passwordRequired") {
+          dispatch({ type: "needsPassword", run, request: { kind: "drag", session, view, ranges } });
+        } else {
+          dispatch({ type: "event", run, event: { kind: "failed", error } });
+        }
+      });
+    },
     create: (offer, options, password) =>
       isBusy(state) ? Promise.resolve(null) : launch({ kind: "create", offer, options }, password),
     unlock: (password) => {
@@ -116,7 +149,8 @@ export function useJobs(): Jobs {
       const { request } = state;
       dispatch({ type: "checkPassword" });
       commands.unlock(request.session, password).then(
-        () => void launch(request),
+        // a drag starts again only by dragging again
+        () => (request.kind === "drag" ? dispatch({ type: "unlocked" }) : void launch(request)),
         (reason: unknown) => dispatch({ type: "passwordRejected", error: asAppError(reason) }),
       );
     },

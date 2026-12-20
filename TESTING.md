@@ -539,6 +539,31 @@ rm -r Photos && zipinfo -1 Photos.zip
       no third « Photos » folder in between.
 - [ ] Quit and relaunch: the choice is kept.
 
+## Step 16: dragging to the Finder (macOS)
+
+Use `fz7/Vacances.zip` from step 7 (`Été/recette.txt`, `gros.bin`, `lien.txt`…) and
+a Finder window on an empty folder, `~/Desktop/fz16`.
+
+- [ ] Drag `recette.txt` from the list to `fz16`: its icon follows the pointer; on the
+      drop, a job card « Extraction vers « fz16 » » and the file appears, identical to
+      the original. The card has no « Afficher dans le Finder ».
+- [ ] Drag the folder `Été`: the folder lands with its content.
+- [ ] Select three rows (⌘-click), press one of them and drag: the three land. Press a
+      selected row and release without moving: only that row stays selected.
+- [ ] `gros.bin` (200 MB): the Finder waits for it; the card shows the progress;
+      « Annuler » leaves nothing in `fz16`.
+- [ ] Drag `recette.txt` again onto `fz16`: Furozip asks about the conflict.
+- [ ] Drop on the Desktop, on a folder in the Finder's sidebar, in a Mail message: the
+      files arrive. Drop back on Furozip's own window or press Escape mid-drag:
+      nothing happens, the icons fly back, the window still responds to clicks.
+- [ ] Search « recette », drag the result: `Été/recette.txt` lands, in its folder (as
+      « Extraire la sélection » does from a search).
+- [ ] Tiles views (⌘3, ⌘4): the same drags work.
+- [ ] An archive downloaded with Safari: the dragged file is quarantined
+      (`xattr -p com.apple.quarantine`).
+- [ ] A 7z with encrypted content, password not given yet: the drag asks for the
+      password, then a new drag extracts.
+
 ## Acceptance criteria (V1)
 
 | Criterion | Where it is verified |

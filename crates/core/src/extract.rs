@@ -239,6 +239,30 @@ pub fn needs_password(archive: &Archive, selection: &Selection) -> bool {
     }
 }
 
+/// What a selection writes at the top of the destination: for each selected
+/// node, the child of `base` it lies in (itself, in a folder's own list; the
+/// first folder of its path, among search results). Each once, in tree order.
+pub fn landing(tree: &Tree, selection: &Selection) -> Vec<NodeId> {
+    let (base, nodes) = match selection {
+        Selection::All => {
+            return tree.node(NodeId::ROOT).children.clone();
+        }
+        Selection::Entries { base, nodes } => (*base, nodes),
+    };
+    let mut landing: Vec<NodeId> = top_level(tree, base, nodes)
+        .into_iter()
+        .map(|mut id| {
+            while tree.node(id).parent != base {
+                id = tree.node(id).parent;
+            }
+            id
+        })
+        .collect();
+    landing.sort();
+    landing.dedup();
+    landing
+}
+
 /// The selected nodes that lie under `base`, without those already brought in
 /// by a selected ancestor (a search can list a folder and its content).
 fn top_level(tree: &Tree, base: NodeId, nodes: &[NodeId]) -> Vec<NodeId> {

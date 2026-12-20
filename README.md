@@ -9,7 +9,8 @@ Open, browse, preview and extract ZIP, 7z, RAR, TAR and many other formats;
 create ZIP, 7z and TAR archives, encrypted with AES-256 if you wish. In the
 Finder, a right-click offers « Compress with Furozip » on any selection, and
 « Extract Here with Furozip » or « Extract with Furozip… » on an archive, at the
-bottom of the menu or in its « Services » submenu. What only macOS uses
+bottom of the menu or in its « Services » submenu. Drag entries from the window
+to the Finder to extract just those (macOS). What only macOS uses
 (`.DS_Store`, `._*`, `__MACOSX`) stays out of the archives it creates, and out
 of sight and of the extracted files in those it opens (View › Show macOS Files).
 
@@ -81,7 +82,9 @@ conflicts and cancellation (`extract`, `staging`), passwords (`secret`), errors
 (`error`) and the private temporary folder (`temp`).
 
 `crates/finder` receives the Finder's Services (declared in
-`src-tauri/Info.plist`; `build.rs` translates their names from `src/i18n`).
+`src-tauri/Info.plist`; `build.rs` translates their names from `src/i18n`), and
+starts drags out of the window as file promises (`drag`): nothing is extracted
+until the drop, then straight into the folder it landed in.
 
 `src-tauri` is the shell: window, native menus, preferences, updates
 (`update.rs`), and the only commands the web view may call (`build.rs` +

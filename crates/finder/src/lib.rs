@@ -9,6 +9,10 @@
 //! Everything else (what to do with them) stays in the app.
 //!
 //! Outside macOS, [`register`] does nothing.
+//!
+//! [`drag`] lets entries be dragged out of the window, to the Finder.
+
+pub mod drag;
 
 use std::path::PathBuf;
 

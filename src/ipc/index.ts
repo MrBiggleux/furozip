@@ -82,6 +82,13 @@ export const commands = {
    */
   extract: (session: number, target: ExtractTarget, events: Channel<JobEvent>) =>
     invoke<boolean>("extract", { session, target, events }),
+  /**
+   * Drags rows of a view out of the window (macOS): Rust starts a native drag,
+   * and extracts the rows where they are dropped, reporting on `events` from
+   * then on. Call it while the mouse button is down. `false`: no drag.
+   */
+  dragOut: (session: number, view: number, ranges: Array<[number, number]>, events: Channel<JobEvent>) =>
+    invoke<boolean>("drag_out", { session, view, ranges, events }),
   /** Opens a file of a view in its default app, from a read-only copy. */
   openEntry: (session: number, view: number, index: number, events: Channel<JobEvent>) =>
     invoke<boolean>("open_entry", { session, view, index, events }),

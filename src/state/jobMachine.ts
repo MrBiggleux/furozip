@@ -11,6 +11,8 @@ import type { JobEvent } from "../ipc/bindings/JobEvent";
 export type JobRequest =
   | { kind: "extract"; session: number; target: ExtractTarget }
   | { kind: "open"; session: number; view: number; index: number }
+  /** Rows dragged out of the window: a job only once they are dropped. */
+  | { kind: "drag"; session: number; view: number; ranges: Array<[number, number]> }
   | { kind: "create"; offer: number; options: CreateOptions };
 
 export type JobKind = JobRequest["kind"];
@@ -58,6 +60,8 @@ export type JobAction =
   | { type: "needsPassword"; run: number; request: ReadRequest }
   | { type: "checkPassword" }
   | { type: "passwordRejected"; error: AppError }
+  /** The password was right, and nothing starts again: a drag cannot be replayed. */
+  | { type: "unlocked" }
   /** The password dialog was cancelled. */
   | { type: "abandon" }
   | { type: "event"; run: number; event: JobEvent }
@@ -106,6 +110,8 @@ export function jobReducer(state: JobState, action: JobAction): JobState {
       // `cancelled`: the archive was replaced meanwhile, nothing left to unlock
       if (action.error.kind === "cancelled") return { status: "idle", run: state.run };
       return { ...state, checking: false, error: action.error };
+    case "unlocked":
+      return state.status === "password" && state.checking ? { status: "idle", run: state.run } : state;
     case "abandon":
       return state.status === "password" && !state.checking ? { status: "idle", run: state.run } : state;
     case "answered": {

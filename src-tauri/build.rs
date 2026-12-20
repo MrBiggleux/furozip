@@ -19,6 +19,7 @@ const COMMANDS: &[&str] = &[
     "view_rows",
     "extract",
     "open_entry",
+    "drag_out",
     "unlock",
     "set_layout",
     "folders",

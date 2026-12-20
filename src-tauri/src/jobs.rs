@@ -94,6 +94,9 @@ pub enum ExtractTarget {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JobKind {
     Extract,
+    /// Extract what was dragged out of the window, where it was dropped. The
+    /// Finder shows the result itself: nothing to reveal.
+    Drop,
     /// Extract one file into the private folder, read-only, and open it.
     Open,
 }
@@ -324,7 +327,8 @@ fn folder_name(archive: &str) -> String {
 }
 
 /// Starts a job in the background. `false`: another one runs, nothing started.
-/// The job holds the password only while it runs.
+/// The job holds the password only while it runs. `then` learns, once the job
+/// ends, whether it succeeded.
 pub fn start<R: Runtime>(
     app: &AppHandle<R>,
     kind: JobKind,
@@ -332,6 +336,7 @@ pub fn start<R: Runtime>(
     target: Target<Selection>,
     destination: PathBuf,
     shown: String,
+    then: impl FnOnce(bool) + Send + 'static,
 ) -> bool {
     let Target {
         archive,
@@ -379,6 +384,7 @@ pub fn start<R: Runtime>(
             (JobKind::Open, Ok(done)) => open_read_only(&done.top_level).map(|()| done),
             (_, result) => result,
         };
+        let succeeded = result.is_ok();
         let (event, reveal) = match result {
             Ok(done) => (
                 JobEvent::Done {
@@ -396,6 +402,7 @@ pub fn start<R: Runtime>(
             destination.display()
         );
         state.jobs.end(job, reveal);
+        then(succeeded);
         let _ = events.send(event);
     });
     true
