@@ -131,7 +131,7 @@
   "about.engine": "Archive engine: 7-Zip {version}",
   "about.engineUnavailable": "Archive engine unavailable",
   "about.licenses": "Licenses",
-  "about.license.furozip": "Furozip (MIT)",
+  "about.license.furozip": "Furozip (GNU GPL v3 or later)",
   "about.license.sevenZip": "7-Zip (GNU LGPL, BSD and unRAR restriction)",
   "about.close": "Close",
   "update.available": "Furozip {version} is available",

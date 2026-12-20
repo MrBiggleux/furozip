@@ -82,6 +82,11 @@ See [CONTRIBUTING.md](CONTRIBUTING.md); security problems go through
 
 ## Licenses
 
-Furozip is MIT licensed. It embeds 7-Zip (`7zz`), © Igor Pavlov, under the
+[GPL-3.0-or-later](LICENSE), © 2026 MrBiggleux: you may use, study, change and
+share Furozip; a modified version you distribute must stay under the same
+license, with its source code. Furozip 0.1.0, published before this change,
+remains available under the MIT license it was published with.
+
+Furozip runs 7-Zip (`7zz`), © Igor Pavlov, as a separate program, under the
 GNU LGPL with the unRAR restriction and BSD parts: see
 `THIRD_PARTY_LICENSES/7-Zip/License.txt`.

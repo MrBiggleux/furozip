@@ -34,4 +34,5 @@ Keep to the principles in the README: the web view never touches the disk, and
 a new command needs its `allow-…` permission in `src-tauri/build.rs` and
 `src-tauri/capabilities/main.json`.
 
-By contributing, you agree that your work is released under the MIT license.
+By contributing, you agree that your work is released under the GNU GPL,
+version 3 or any later version (GPL-3.0-or-later), like the rest of Furozip.

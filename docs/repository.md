@@ -13,8 +13,9 @@ Checked on 2026-12-19:
       committed; the Apple and updater keys live in GitHub secrets only.
 - [x] Commits are authored with the `users.noreply.github.com` address: no
       personal e-mail is exposed.
-- [x] `LICENSE` (MIT) and `THIRD_PARTY_LICENSES/7-Zip` are in place: 7-Zip's
-      LGPL and unRAR terms allow redistribution of `7zz` with its licence.
+- [x] `LICENSE` (GPL-3.0-or-later) and `THIRD_PARTY_LICENSES/7-Zip` are in
+      place: 7-Zip's LGPL and unRAR terms allow redistribution of `7zz`, which
+      runs as a separate program, with its licence.
 - [x] `SECURITY.md`, `CONTRIBUTING.md`, issue and pull request templates.
 - [x] `release.yml` runs in the `release` environment; `ci.yml` needs no secret.
 

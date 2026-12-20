@@ -6,7 +6,7 @@ members = ["crates/core", "crates/finder", "src-tauri"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.90"
-license = "MIT"
+license = "GPL-3.0-or-later"
 repository = "https://github.com/MrBiggleux/furozip"
 
 [workspace.lints.rust]
