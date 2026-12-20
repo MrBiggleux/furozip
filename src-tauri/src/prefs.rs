@@ -145,13 +145,27 @@ impl Layout {
 }
 
 /// What the user picked. `language: None` follows the system.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Choices {
     pub appearance: Appearance,
     pub palette: Palette,
     pub language: Option<String>,
     pub layout: Layout,
+    /// Look for a new version at launch and once a day (app menu).
+    pub auto_update: bool,
+}
+
+impl Default for Choices {
+    fn default() -> Self {
+        Choices {
+            appearance: Appearance::default(),
+            palette: Palette::default(),
+            language: None,
+            layout: Layout::default(),
+            auto_update: true,
+        }
+    }
 }
 
 impl Choices {
@@ -261,6 +275,7 @@ mod tests {
                 mode: ViewMode::Grid,
                 ..Layout::default()
             },
+            auto_update: false,
         };
         choices.save(&file).unwrap();
         assert_eq!(Choices::load(&file), choices);
@@ -272,6 +287,8 @@ mod tests {
         assert_eq!(old.appearance, Appearance::Light);
         assert_eq!(old.palette, Palette::Ai);
         assert_eq!(old.layout, Layout::default());
+        // a file from before updates: they are checked
+        assert!(old.auto_update);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

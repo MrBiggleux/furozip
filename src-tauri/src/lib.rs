@@ -9,6 +9,7 @@ mod menu;
 mod prefs;
 mod session;
 mod state;
+mod update;
 
 use std::sync::Mutex;
 
@@ -19,9 +20,29 @@ use crate::prefs::{Appearance, Choices};
 use crate::state::AppState;
 
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Linux: a file opened while Furozip runs goes to the window already
+    // there (macOS does that itself, with `RunEvent::Opened`). First plugin,
+    // so a second instance stops before doing anything else.
+    #[cfg(target_os = "linux")]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+        // a relative path is relative to the second instance's folder
+        let args = args
+            .into_iter()
+            .map(|a| std::path::Path::new(&cwd).join(a).into_os_string());
+        if let Some(path) = file_argument(std::iter::once(Default::default()).chain(args.skip(1))) {
+            session::open(app, path);
+        }
+    }));
+    builder
         // used from Rust only: the web view has no dialog permission
         .plugin(tauri_plugin_dialog::init())
+        // used from Rust only (`update.rs`): no updater permission in capabilities/main.json
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             // emptied now (after a crash) and again on quit
             let temp = furozip_core::temp::PrivateTemp::open(
@@ -46,14 +67,14 @@ pub fn run() {
                 jobs: Default::default(),
                 creations: Default::default(),
                 journal,
+                updates: Default::default(),
             });
             apply_preferences(app.handle())?;
+            update::start(app.handle());
+            let handle = app.handle().clone();
+            furozip_finder::register(move |request| on_service(&handle, request));
             // a file given on the command line (`npm run tauri dev -- -- some.zip`)
-            if let Some(path) = std::env::args_os()
-                .skip(1)
-                .map(std::path::PathBuf::from)
-                .find(|p| p.is_file())
-            {
+            if let Some(path) = file_argument(std::env::args_os()) {
                 session::open(app.handle(), path);
             }
             Ok(())
@@ -87,6 +108,11 @@ pub fn run() {
             commands::change_create_folder,
             commands::create_archive,
             commands::open_job,
+            commands::update_state,
+            commands::install_update,
+            commands::restart_to_update,
+            commands::update_notes,
+            commands::after_open,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Furozip")
@@ -127,6 +153,28 @@ pub(crate) fn pick_archive<R: Runtime>(app: &AppHandle<R>) {
     });
 }
 
+/// A Finder service (right-click › Services) chosen on some files. The app
+/// comes to the front: the creation form, or the archive being extracted.
+fn on_service<R: Runtime>(app: &AppHandle<R>, request: furozip_finder::Request) {
+    use furozip_finder::Action;
+    use session::AfterOpen;
+
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+    let then = match request.action {
+        Action::Compress => return create::offer(app, request.paths),
+        Action::ExtractHere => AfterOpen::ExtractHere,
+        Action::ExtractTo => AfterOpen::ExtractTo,
+    };
+    // one archive at a time, like the window: the first one chosen
+    if let Some(path) = request.paths.into_iter().find(|p| p.is_file()) {
+        session::open_then(app, path, Some(then));
+    }
+}
+
 /// Theme and menu from the current choices.
 pub(crate) fn apply_preferences<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let state = app.state::<AppState>();
@@ -141,12 +189,29 @@ pub(crate) fn apply_preferences<R: Runtime>(app: &AppHandle<R>) -> tauri::Result
     Ok(())
 }
 
-/// Tauri copies `binaries/7zz-<triple>` next to the executable as `7zz`, in
-/// development (`target/debug`) as in the bundle (`Contents/MacOS`).
+/// Tauri copies the sidecar next to the executable, in development
+/// (`target/debug`) as in the bundle: `binaries/7zz-<triple>` as `7zz` in
+/// `Contents/MacOS`; on Linux `binaries/furozip-7zz-<triple>` as
+/// `furozip-7zz` (`tauri.linux.conf.json`), since the packages install it in
+/// `/usr/bin`, where `7zz` is the distribution's own.
 fn sidecar_path() -> std::io::Result<std::path::PathBuf> {
     let exe = std::env::current_exe()?;
     let dir = exe
         .parent()
         .ok_or_else(|| std::io::Error::other("executable without a folder"))?;
-    Ok(dir.join("7zz"))
+    let name = if cfg!(target_os = "linux") {
+        "furozip-7zz"
+    } else {
+        "7zz"
+    };
+    Ok(dir.join(name))
+}
+
+/// The archive among command-line arguments: Linux file managers start the
+/// app with the file as its argument (`npm run tauri dev -- -- some.zip` too).
+fn file_argument(args: impl IntoIterator<Item = std::ffi::OsString>) -> Option<std::path::PathBuf> {
+    args.into_iter()
+        .skip(1)
+        .map(std::path::PathBuf::from)
+        .find(|p| p.is_file())
 }

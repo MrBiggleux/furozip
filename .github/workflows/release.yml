@@ -1,9 +1,18 @@
-# Builds, signs and notarizes Furozip, then drafts a GitHub release.
+# Builds Furozip for macOS and Linux, then drafts a GitHub release.
 #
-# Runs only when a `v*` tag is pushed: `v0.1.0` for a release, `v0.1.0-rc.1`
+# Runs only when a `v*` tag is pushed: `v0.2.0` for a release, `v0.2.0-rc.1`
 # for a pre-release of the same version. The tag must match the version in
 # Cargo.toml. The release stays a draft until someone publishes it by hand,
-# after checking it on a Mac (TESTING.md, step 9).
+# after checking it (TESTING.md, steps 9 and 14).
+#
+#   prepare    tag, version, secrets and updater key, before any build
+#   macos      Apple silicon: signed with the Developer ID, notarized, stapled
+#   linux      x86-64 and ARM64: AppImage, .deb and .rpm (Ubuntu 22.04, for an
+#              old enough glibc)
+#   publish    latest.json for every platform, SHA256SUMS.txt, the draft
+#
+# Every package that can update itself is signed with the updater key; the app
+# trusts only that key (plugins.updater.pubkey in tauri.conf.json).
 #
 # Secrets (docs/release.md explains how to make each one):
 #   APPLE_CERTIFICATE            Developer ID Application certificate, .p12 in base64
@@ -12,6 +21,11 @@
 #   APPLE_API_KEY                App Store Connect API key ID
 #   APPLE_API_ISSUER             its issuer ID
 #   APPLE_API_KEY_P8             the key itself (contents of AuthKey_<id>.p8)
+#   TAURI_SIGNING_PRIVATE_KEY    the updater's private key (`npx tauri signer generate`)
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password
+#
+# They can live in the `release` environment (Settings › Environments), which
+# can then be limited to `v*` tags: docs/release.md.
 
 name: Release
 
@@ -27,15 +41,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  macos:
-    name: macOS (Apple Silicon)
-    runs-on: macos-26
-    timeout-minutes: 90
-    permissions:
-      contents: write # to draft the release
-    env:
-      TARGET: aarch64-apple-darwin
-      BUNDLE: target/aarch64-apple-darwin/release/bundle
+  prepare:
+    name: Checks before building
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -49,15 +62,19 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           missing=0
           for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY \
-                      APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_P8; do
+                      APPLE_API_KEY APPLE_API_ISSUER APPLE_API_KEY_P8 \
+                      TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; do
             if [ -z "${!name}" ]; then echo "::error::secret $name is not set"; missing=1; fi
           done
           exit "$missing"
 
       - name: Check the tag matches the version
+        id: version
         run: |
           version="$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
           npm_version="$(jq -r .version package.json)"
@@ -65,11 +82,36 @@ jobs:
             echo "::error::package.json says $npm_version, Cargo.toml says $version"; exit 1
           fi
           case "$GITHUB_REF_NAME" in
-            "v$version") echo "PRERELEASE=false" >> "$GITHUB_ENV" ;;
-            "v$version"-*) echo "PRERELEASE=true" >> "$GITHUB_ENV" ;;
+            "v$version") echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+            "v$version"-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::tag $GITHUB_REF_NAME does not match version $version in Cargo.toml"; exit 1 ;;
           esac
-          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # The app trusts only updates signed by this key: a placeholder would
+      # ship an app that can never update.
+      - name: Check the updater's public key
+        run: |
+          pubkey="$(jq -r .plugins.updater.pubkey src-tauri/tauri.conf.json)"
+          if ! printf '%s' "$pubkey" | base64 -d 2>/dev/null | grep -q '^untrusted comment: minisign public key'; then
+            echo "::error::plugins.updater.pubkey in src-tauri/tauri.conf.json is not a public key (docs/release.md, « Updater key »)"
+            exit 1
+          fi
+
+  macos:
+    name: macOS (Apple Silicon)
+    needs: prepare
+    runs-on: macos-26
+    timeout-minutes: 90
+    environment: release
+    env:
+      TARGET: aarch64-apple-darwin
+      BUNDLE: target/aarch64-apple-darwin/release/bundle
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: App Store Connect key
         env:
@@ -121,7 +163,9 @@ jobs:
 
       # Tauri imports the certificate into a temporary keychain, signs 7zz and
       # the app with the hardened runtime, notarizes the app and staples it,
-      # then builds and signs the disk image.
+      # then builds and signs the disk image. With createUpdaterArtifacts it
+      # also packs the stapled app as Furozip.app.tar.gz and signs that with
+      # the updater key (.sig): what installed copies download to update.
       - name: Build, sign and notarize the app
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -129,15 +173,22 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: npx tauri build --ci --target "$TARGET" --bundles app,dmg
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          npx tauri build --ci --target "$TARGET" --bundles app,dmg \
+            --config '{"bundle":{"createUpdaterArtifacts":true}}'
 
       - name: Find the bundles
         run: |
           app="$BUNDLE/macos/Furozip.app"
           dmg="$(ls "$BUNDLE"/dmg/*.dmg)"
+          tarball="$BUNDLE/macos/Furozip.app.tar.gz"
           [ -d "$app" ] && [ -f "$dmg" ] || { echo "::error::bundles not found"; exit 1; }
+          [ -f "$tarball" ] && [ -f "$tarball.sig" ] || { echo "::error::updater archive not found"; exit 1; }
           echo "APP=$app" >> "$GITHUB_ENV"
           echo "DMG=$dmg" >> "$GITHUB_ENV"
+          echo "TARBALL=$tarball" >> "$GITHUB_ENV"
 
       # Tauri notarizes the app only: the disk image, what people download, is
       # notarized and stapled here so it opens without a warning even offline.
@@ -185,28 +236,244 @@ jobs:
           "$APP/Contents/MacOS/7zz" > "$RUNNER_TEMP/7zz.txt"
           sed -n '1,3p' "$RUNNER_TEMP/7zz.txt"
 
-      - name: Checksums
+      # What installed copies will put in place of themselves: the same signed,
+      # stapled app, and a signature made with the key the app trusts.
+      - name: Verify the updater archive
         run: |
-          cd "$(dirname "$DMG")"
-          shasum -a 256 "$(basename "$DMG")" | tee SHA256SUMS.txt
+          set -o pipefail
+          unpacked="$RUNNER_TEMP/updater"
+          rm -rf "$unpacked" && mkdir -p "$unpacked"
+          tar -xzf "$TARBALL" -C "$unpacked"
+          codesign --verify --strict --deep --verbose=2 "$unpacked/Furozip.app"
+          xcrun stapler validate "$unpacked/Furozip.app"
+          spctl --assess --type execute --verbose=2 "$unpacked/Furozip.app"
+          python3 -I scripts/check-updater-signature.py \
+            "$(jq -r .plugins.updater.pubkey src-tauri/tauri.conf.json)" "$TARBALL.sig"
+
+      # Files for the release, and this platform's entries of latest.json.
+      - name: Collect
+        run: |
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out"
+          name="Furozip_${VERSION}_aarch64.app.tar.gz"
+          cp "$DMG" "$out/"
+          cp "$TARBALL" "$out/$name"
+          cp "$TARBALL.sig" "$out/$name.sig"
+          jq -n --arg file "$name" --arg signature "$(cat "$TARBALL.sig")" \
+            '{"darwin-aarch64": {file: $file, signature: $signature},
+              "darwin-aarch64-app": {file: $file, signature: $signature}}' \
+            > "$out/platforms-macos.json"
+          ls -l "$out"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-macos
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Remove the key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/private_keys"
+
+  linux:
+    name: Linux (${{ matrix.name }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: x86-64
+            runner: ubuntu-22.04
+            arch: x86_64
+          - name: ARM64
+            runner: ubuntu-22.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    environment: release
+    env:
+      BUNDLE: target/release/bundle
+      VERSION: ${{ needs.prepare.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # WebKitGTK and friends; patchelf, file and xdg-utils for the AppImage;
+      # rpm to check the .rpm
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev patchelf file xdg-utils rpm
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+
+      - name: Fetch and verify 7zz
+        run: scripts/fetch-7zz.sh
+
+      - name: Install
+        run: npm ci
+
+      # the engine tests against the 7zz that ships, on this architecture
+      - name: Test
+        run: |
+          npm test
+          cargo test --workspace --locked
+
+      # Each package is signed with the updater key (.sig): the AppImage
+      # replaces itself, the .deb and .rpm are installed with pkexec.
+      - name: Build
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          npx tauri build --ci --bundles appimage,deb,rpm \
+            --config '{"bundle":{"createUpdaterArtifacts":true}}'
+
+      - name: Find the packages
+        run: |
+          appimage="$(realpath "$BUNDLE"/appimage/*.AppImage)"
+          deb="$(realpath "$BUNDLE"/deb/*.deb)"
+          rpm="$(realpath "$BUNDLE"/rpm/*.rpm)"
+          for file in "$appimage" "$deb" "$rpm"; do
+            [ -f "$file" ] && [ -f "$file.sig" ] || { echo "::error::$file or its signature is missing"; exit 1; }
+          done
+          echo "APPIMAGE=$appimage" >> "$GITHUB_ENV"
+          echo "DEB=$deb" >> "$GITHUB_ENV"
+          echo "RPM=$rpm" >> "$GITHUB_ENV"
+
+      # The engine travels as furozip-7zz (/usr/bin/7zz belongs to the
+      # distribution's 7zip package) and runs from each package.
+      - name: Verify the packages
+        run: |
+          set -o pipefail
+          dpkg-deb --info "$DEB"
+          dpkg-deb --contents "$DEB" | tee "$RUNNER_TEMP/deb.txt"
+          grep -Eq ' (\./)?usr/bin/furozip$' "$RUNNER_TEMP/deb.txt"
+          grep -Eq ' (\./)?usr/bin/furozip-7zz$' "$RUNNER_TEMP/deb.txt"
+          if grep -Eq ' (\./)?usr/bin/7zz$' "$RUNNER_TEMP/deb.txt"; then
+            echo "::error::the .deb installs /usr/bin/7zz"; exit 1
+          fi
+          dpkg-deb --fsys-tarfile "$DEB" \
+            | tar -xO --wildcards '*usr/share/applications/*.desktop' > "$RUNNER_TEMP/furozip.desktop"
+          grep -q '^MimeType=.*application/x-7z-compressed' "$RUNNER_TEMP/furozip.desktop"
+          rpm -qip "$RPM" 2>/dev/null || true
+          rpm -qlp "$RPM" 2>/dev/null | grep -qx '/usr/bin/furozip-7zz'
+          dir="$RUNNER_TEMP/deb" && mkdir -p "$dir"
+          dpkg-deb -x "$DEB" "$dir"
+          "$dir/usr/bin/furozip-7zz" | sed -n '1,3p'
+          chmod +x "$APPIMAGE"
+          (cd "$RUNNER_TEMP" && "$APPIMAGE" --appimage-extract > /dev/null)
+          "$RUNNER_TEMP/squashfs-root/usr/bin/furozip-7zz" | sed -n '1,3p'
+          python3 -I scripts/check-updater-signature.py \
+            "$(jq -r .plugins.updater.pubkey src-tauri/tauri.conf.json)" \
+            "$APPIMAGE.sig" "$DEB.sig" "$RPM.sig"
+
+      # The packages themselves are the update files: no archive around them.
+      - name: Collect
+        run: |
+          out="$RUNNER_TEMP/out"
+          mkdir -p "$out"
+          for file in "$APPIMAGE" "$DEB" "$RPM"; do cp "$file" "$file.sig" "$out/"; done
+          entry() { jq -n --arg file "$(basename "$1")" --arg signature "$(cat "$1.sig")" '{file: $file, signature: $signature}'; }
+          jq -n \
+            --arg arch "$ARCH" \
+            --argjson appimage "$(entry "$APPIMAGE")" \
+            --argjson deb "$(entry "$DEB")" \
+            --argjson rpm "$(entry "$RPM")" \
+            '{("linux-" + $arch): $appimage,
+              ("linux-" + $arch + "-appimage"): $appimage,
+              ("linux-" + $arch + "-deb"): $deb,
+              ("linux-" + $arch + "-rpm"): $rpm}' \
+            > "$out/platforms-linux-$ARCH.json"
+          ls -l "$out"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Draft the release
+    needs: [prepare, macos, linux]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write # to draft the release
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: ${{ runner.temp }}/in
+
+      # latest.json is what installed copies read, at
+      # releases/latest/download/latest.json: GitHub serves it from the latest
+      # published release, never from a draft or a pre-release. Each copy looks
+      # for `<os>-<arch>-<package>`, then `<os>-<arch>`.
+      - name: Updater manifest and checksums
+        run: |
+          out="$RUNNER_TEMP/upload"
+          mkdir -p "$out"
+          find "$RUNNER_TEMP/in" -type f ! -name 'platforms-*.json' -exec cp {} "$out/" \;
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          jq -s --arg base "$base" \
+            'add | map_values({signature: .signature, url: ($base + "/" + (.file | @uri))})' \
+            "$RUNNER_TEMP"/in/*/platforms-*.json > "$RUNNER_TEMP/platforms.json"
+          jq -n \
+            --arg version "$VERSION" \
+            --arg notes "Furozip $VERSION" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --slurpfile platforms "$RUNNER_TEMP/platforms.json" \
+            '{version: $version, notes: $notes, pub_date: $date, platforms: $platforms[0]}' \
+            > "$out/latest.json"
+          cat "$out/latest.json"
+          for key in darwin-aarch64 linux-x86_64 linux-x86_64-deb linux-x86_64-rpm \
+                     linux-aarch64 linux-aarch64-deb linux-aarch64-rpm; do
+            jq -e --arg key "$key" '.platforms[$key].url' "$out/latest.json" > /dev/null \
+              || { echo "::error::latest.json lacks $key"; exit 1; }
+          done
+          (cd "$out" && sha256sum -- *.dmg *.app.tar.gz *.AppImage *.deb *.rpm > SHA256SUMS.txt)
+          cat "$out/SHA256SUMS.txt"
 
       - name: Draft the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          out="$RUNNER_TEMP/upload"
           seven="$(sed -n 's/^version = "\(.*\)"$/\1/p' sidecar/7zz.toml)"
           notes="$RUNNER_TEMP/notes.md"
           {
-            echo "Furozip $VERSION for Macs with Apple silicon, macOS 14 or later."
+            echo "Furozip $VERSION. Bundles 7-Zip $seven (7zz)."
             echo
-            echo "Signed with a Developer ID and notarized by Apple. Bundles 7-Zip $seven (7zz)."
+            echo "| System | Download |"
+            echo "|---|---|"
+            echo "| macOS 14 or later, Apple silicon | \`$(cd "$out" && ls *.dmg)\`, signed with a Developer ID and notarized by Apple |"
+            echo "| Linux x86-64 | \`$(cd "$out" && ls *_amd64.AppImage)\`, \`$(cd "$out" && ls *_amd64.deb)\` or \`$(cd "$out" && ls *.x86_64.rpm)\` |"
+            echo "| Linux ARM64 | \`$(cd "$out" && ls *_aarch64.AppImage)\`, \`$(cd "$out" && ls *_arm64.deb)\` or \`$(cd "$out" && ls *.aarch64.rpm)\` |"
             echo
-            echo "SHA-256 of the disk image: \`$(cut -d ' ' -f 1 "$(dirname "$DMG")/SHA256SUMS.txt")\`"
+            echo "SHA-256 of each file in \`SHA256SUMS.txt\`. Furozip 0.2 and later update"
+            echo "themselves from this release once it is published."
           } > "$notes"
           flags=(--draft --verify-tag --title "Furozip ${GITHUB_REF_NAME#v}" --notes-file "$notes")
           [ "$PRERELEASE" = true ] && flags+=(--prerelease)
-          gh release create "$GITHUB_REF_NAME" "$DMG" "$(dirname "$DMG")/SHA256SUMS.txt" "${flags[@]}"
-
-      - name: Remove the key
-        if: always()
-        run: rm -rf "$RUNNER_TEMP/private_keys"
+          gh release create "$GITHUB_REF_NAME" "$out"/* "${flags[@]}"

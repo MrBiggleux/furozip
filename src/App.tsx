@@ -10,6 +10,7 @@ import { ConflictDialog } from "./features/jobs/ConflictDialog";
 import { JobPanel } from "./features/jobs/JobPanel";
 import { PasswordDialog } from "./features/password/PasswordDialog";
 import { PasswordForm } from "./features/password/PasswordForm";
+import { UpdateCard } from "./features/update/UpdateCard";
 import { useTheme } from "./hooks/useTheme";
 import { I18nProvider, useT } from "./i18n";
 import { useFormat } from "./i18n/format";
@@ -25,6 +26,7 @@ import {
 import { errorMessage } from "./ipc/errors";
 import { type ArchiveHandle, useArchive } from "./state/useArchive";
 import { type Jobs, useJobs } from "./state/useJobs";
+import { useUpdate } from "./state/useUpdate";
 
 /** Outside Tauri (plain `npm run dev` in a browser): follow the browser. */
 const noDrag: DragHover = { active: false, canOpen: false, zone: "compress" };
@@ -82,6 +84,8 @@ function Shell({ preferences }: { preferences: Preferences }) {
   }
   // jobs outlive the archive view: an extraction goes on if another archive is opened
   const jobs = useJobs();
+  // waits while a job card is shown, then takes its place: one card at a time
+  const update = useUpdate();
   const [hover, setHover] = useState(noDrag);
   useRustEvent("drag-hover", setHover);
   // files offered by the panel or a drop: the latest offer replaces the form
@@ -93,6 +97,7 @@ function Shell({ preferences }: { preferences: Preferences }) {
       <ArchiveView archive={archive} jobs={jobs} layout={preferences.layout} />
       {unwrapping && <Unwrapping onDone={() => setUnwrapping(false)} />}
       <JobPanel jobs={jobs} />
+      {jobs.state.status === "idle" && <UpdateCard update={update} busy={jobs.busy} />}
       {jobs.state.status === "conflict" && (
         <ConflictDialog conflict={jobs.state.conflict} onAnswer={jobs.answer} onStop={jobs.cancel} />
       )}

@@ -17,6 +17,7 @@ use furozip_core::create;
 use furozip_core::engine::{CancellationToken, Progress};
 use furozip_core::extract::{self, Conflict, Reporter, Request, Resolution, Selection};
 use furozip_core::secret::Password;
+use furozip_core::tree::{NodeId, Sort};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime};
@@ -79,6 +80,9 @@ pub enum JobEvent {
 )]
 pub enum ExtractTarget {
     All,
+    /// Everything, next to the archive and without asking: into its folder
+    /// when it holds a single item, else into a new folder named after it.
+    Here,
     /// Rows of a view, as half-open `[start, end)` index ranges: compact even
     /// when 100,000 rows are selected.
     Selection {
@@ -268,6 +272,47 @@ pub async fn pick_destination<R: Runtime>(
     rx.await.ok().flatten()
 }
 
+/// Where « Extract Here » writes: next to the archive. A single item at its
+/// top goes straight there; several go into a new folder named after the
+/// archive (« 2 » added if the name is taken), as Archive Utility does.
+pub fn here_destination(archive: &Archive) -> Result<PathBuf, AppError> {
+    let parent = archive
+        .path
+        .parent()
+        .ok_or_else(|| AppError::io("destination", "the archive has no folder"))?;
+    if archive.tree.list(NodeId::ROOT, Sort::default(), None).len() <= 1 {
+        return Ok(parent.to_owned());
+    }
+    let name = folder_name(&archive.name);
+    let folder = extract::free_name(parent, std::ffi::OsStr::new(&name), true)
+        .map_err(|e| AppError::io("destination", e))?;
+    std::fs::create_dir(&folder).map_err(|e| AppError::io("destination", e))?;
+    Ok(folder)
+}
+
+/// « Photos » for `Photos.zip` and `Photos.tar.gz`.
+fn folder_name(archive: &str) -> String {
+    let lower = archive.to_ascii_lowercase();
+    let doubled = [
+        ".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tar.lz", ".tar.z",
+    ];
+    let stem = match doubled.iter().find(|ext| lower.ends_with(*ext)) {
+        // ASCII lowercase keeps byte offsets
+        Some(ext) => &archive[..archive.len() - ext.len()],
+        None => Path::new(archive)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(archive),
+    };
+    let stem = stem.trim();
+    // `.zip` alone would give a hidden folder
+    if stem.is_empty() || stem.starts_with('.') {
+        "Archive".to_owned()
+    } else {
+        stem.to_owned()
+    }
+}
+
 /// Starts a job in the background. `false`: another one runs, nothing started.
 /// The job holds the password only while it runs.
 pub fn start<R: Runtime>(
@@ -442,4 +487,20 @@ fn open_read_only(items: &[PathBuf]) -> Result<(), AppError> {
 pub fn reveal(paths: &[PathBuf]) -> Result<(), AppError> {
     tauri_plugin_opener::reveal_items_in_dir(paths)
         .map_err(|_| AppError::io("show in Finder", "the Finder could not show it"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::folder_name;
+
+    #[test]
+    fn extract_here_folders_are_named_after_the_archive() {
+        assert_eq!(folder_name("Photos.zip"), "Photos");
+        assert_eq!(folder_name("Projet 2026.tar.gz"), "Projet 2026");
+        assert_eq!(folder_name("src.TAR.XZ"), "src");
+        assert_eq!(folder_name("été.7z"), "été");
+        assert_eq!(folder_name("v1.2.rar"), "v1.2");
+        assert_eq!(folder_name("README"), "README");
+        assert_eq!(folder_name(".zip"), "Archive");
+    }
 }

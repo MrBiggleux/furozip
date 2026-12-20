@@ -1,0 +1,201 @@
+{
+  "bundle": {
+    "externalBin": [
+      "binaries/furozip-7zz"
+    ],
+    "resources": [],
+    "fileAssociations": [
+      {
+        "ext": [
+          "zip"
+        ],
+        "mimeType": "application/zip",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "7z"
+        ],
+        "mimeType": "application/x-7z-compressed",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "rar"
+        ],
+        "mimeType": "application/vnd.rar",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "tar"
+        ],
+        "mimeType": "application/x-tar",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "gz"
+        ],
+        "mimeType": "application/gzip",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "tgz"
+        ],
+        "mimeType": "application/x-compressed-tar",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "bz2"
+        ],
+        "mimeType": "application/x-bzip2",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "tbz",
+          "tbz2"
+        ],
+        "mimeType": "application/x-bzip2-compressed-tar",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "xz"
+        ],
+        "mimeType": "application/x-xz",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "txz"
+        ],
+        "mimeType": "application/x-xz-compressed-tar",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "zst"
+        ],
+        "mimeType": "application/zstd",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "tzst"
+        ],
+        "mimeType": "application/x-zstd-compressed-tar",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "lzma"
+        ],
+        "mimeType": "application/x-lzma",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "z"
+        ],
+        "mimeType": "application/x-compress",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "cab"
+        ],
+        "mimeType": "application/vnd.ms-cab-compressed",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "arj"
+        ],
+        "mimeType": "application/x-arj",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "lzh",
+          "lha"
+        ],
+        "mimeType": "application/x-lha",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "cpio"
+        ],
+        "mimeType": "application/x-cpio",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "xar"
+        ],
+        "mimeType": "application/x-xar",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "wim"
+        ],
+        "mimeType": "application/x-ms-wim",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "apk"
+        ],
+        "mimeType": "application/vnd.android.package-archive",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "jar"
+        ],
+        "mimeType": "application/java-archive",
+        "role": "Viewer",
+        "rank": "Default"
+      },
+      {
+        "ext": [
+          "iso"
+        ],
+        "mimeType": "application/x-cd-image",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ],
+    "linux": {
+      "deb": {
+        "section": "utils"
+      }
+    }
+  }
+}

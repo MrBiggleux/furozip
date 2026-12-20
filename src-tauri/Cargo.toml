@@ -1,6 +1,6 @@
 [package]
 name = "furozip"
-description = "Furozip, a desktop archive explorer for macOS"
+description = "Furozip, a desktop archive explorer for macOS and Linux"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -18,6 +18,7 @@ tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
 furozip-core = { path = "../crates/core" }
+furozip-finder = { path = "../crates/finder" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sys-locale = "0.3"
@@ -25,13 +26,19 @@ tauri-plugin-dialog = "2.9"
 # its plain functions only: the plugin is not registered, the web view cannot reach it
 tauri-plugin-opener = "2.7"
 tempfile = "3.27"
+# used from Rust only, like the dialog: the web view has no updater permission
+tauri-plugin-updater = "2.14"
 tauri = { version = "2.13", features = [] }
-tokio = { version = "1.54", features = ["rt", "macros", "fs", "sync"] }
+tokio = { version = "1.54", features = ["rt", "macros", "fs", "sync", "time"] }
 ts-rs = "12.0"
 
 # the dialog plugin's own panel library: it can pick files and folders at once
 [target.'cfg(target_os = "macos")'.dependencies]
 rfd = { version = "0.18", default-features = false }
+
+# one window: an archive opened from the file manager goes to the running app
+[target.'cfg(target_os = "linux")'.dependencies]
+tauri-plugin-single-instance = "2"
 
 [lints]
 workspace = true

@@ -66,8 +66,16 @@
     "externalBin": [
       "binaries/7zz"
     ],
+    "resources": {
+      "gen/services/": ""
+    },
     "category": "Utility",
-    "copyright": "© 2026 Furozip contributors. 7-Zip © Igor Pavlov.",
+    "publisher": "MrBiggleux",
+    "copyright": "© 2026 MrBiggleux and Furozip contributors. 7-Zip © Igor Pavlov.",
+    "license": "GPL-3.0-or-later",
+    "licenseFile": "../LICENSE",
+    "shortDescription": "Archive explorer in the spirit of 7-Zip",
+    "longDescription": "Open, browse, preview and extract ZIP, 7z, RAR, TAR and many other archives; create ZIP, 7z and TAR archives, encrypted with AES-256 if you wish.",
     "macOS": {
       "minimumSystemVersion": "14.0",
       "hardenedRuntime": true
@@ -118,5 +126,13 @@
         "rank": "Alternate"
       }
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "REPLACE-ME: npx tauri signer generate, see docs/release.md",
+      "endpoints": [
+        "https://github.com/MrBiggleux/furozip/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

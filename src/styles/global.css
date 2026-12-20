@@ -1660,6 +1660,84 @@ button.tool[aria-pressed="true"]:hover {
   }
 }
 
+/* ---------- Update: the same card, a new version inside ---------- */
+
+.update {
+  /* the cloth arrives from the corner: a little further than a job card */
+  animation: update-in 0.45s var(--ease-out);
+}
+
+.update-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.update-head .job-icon {
+  /* aligned with the first line of the title */
+  margin-top: 1px;
+}
+
+.update-head .job-fz {
+  flex: none;
+  margin-inline: 0;
+  margin-block: calc(var(--fz) / -2 + 8px) calc(var(--fz) / -2);
+}
+
+.update-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.update-text p {
+  margin: 3px 0 0;
+  color: var(--muted);
+}
+
+.update-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  user-select: text;
+}
+
+.update-warning {
+  color: var(--warning);
+}
+
+.update-percent {
+  flex: none;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.update-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.update-actions button.link {
+  margin-inline-end: auto;
+}
+
+@keyframes update-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .update {
+    animation: fade 0.2s ease;
+  }
+}
+
 /* ---------- Passwords ---------- */
 
 .visually-hidden {

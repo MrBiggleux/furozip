@@ -60,6 +60,19 @@ pub enum ArchiveEvent {
     },
 }
 
+/// What to do once the archive is open, when it was opened for that from the
+/// Finder's Services menu. The UI asks with `after_open` when it shows the
+/// archive, and starts the extraction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub enum AfterOpen {
+    /// Next to the archive, without asking (`ExtractTarget::Here`).
+    ExtractHere,
+    /// Asking where with the folder panel (`ExtractTarget::All`).
+    ExtractTo,
+}
+
 /// One folder of the archive as the list shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
@@ -116,6 +129,8 @@ struct Current {
     /// The preview being read: cancelled by the next one.
     preview: Option<CancellationToken>,
     last: ArchiveEvent,
+    /// Taken by the UI once, when it shows the archive.
+    then: Option<AfterOpen>,
 }
 
 /// What a job needs from the session.
@@ -150,7 +165,12 @@ impl Sessions {
     }
 
     /// A new session replaces the current one.
-    fn begin(&self, name: String, path: PathBuf) -> (SessionId, CancellationToken, ArchiveEvent) {
+    fn begin(
+        &self,
+        name: String,
+        path: PathBuf,
+        then: Option<AfterOpen>,
+    ) -> (SessionId, CancellationToken, ArchiveEvent) {
         let mut inner = self.lock();
         if let Some(previous) = inner.current.take() {
             previous.cancel.cancel();
@@ -168,6 +188,7 @@ impl Sessions {
             view: None,
             preview: None,
             last: event.clone(),
+            then,
         });
         (id, cancel, event)
     }
@@ -224,6 +245,15 @@ impl Sessions {
     /// At quit: drop the archive and wipe its password.
     pub fn close(&self) {
         self.lock().current = None;
+    }
+
+    /// What the Finder asked for when it opened this session; asked once.
+    pub fn take_after_open(&self, session: SessionId) -> Option<AfterOpen> {
+        let mut inner = self.lock();
+        let current = inner.current.as_mut().filter(|c| c.id == session)?;
+        // only once the archive is open: a locked one keeps it until unlocked
+        current.archive.as_ref()?;
+        current.then.take()
     }
 
     pub fn last_event(&self) -> Option<ArchiveEvent> {
@@ -293,7 +323,7 @@ impl Sessions {
         let current = inner.current.as_ref().filter(|c| c.id == session)?;
         let archive = current.archive.clone()?;
         let selection = match target {
-            ExtractTarget::All => Selection::All,
+            ExtractTarget::All | ExtractTarget::Here => Selection::All,
             ExtractTarget::Selection { view, ranges } => {
                 let v = current.view.as_ref().filter(|v| v.id == *view)?;
                 let mut nodes = Vec::new();
@@ -415,12 +445,17 @@ impl Sessions {
 /// Open `path` and tell the UI how it goes: `opening`, then `opened`, `locked`
 /// or `failed`. Returns at once; the analysis runs in the background.
 pub fn open<R: Runtime>(app: &AppHandle<R>, path: PathBuf) {
+    open_then(app, path, None);
+}
+
+/// [`open`], then extract it once the UI shows it (Finder services).
+pub fn open_then<R: Runtime>(app: &AppHandle<R>, path: PathBuf, then: Option<AfterOpen>) {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let state = app.state::<AppState>();
-    let (id, cancel, opening) = state.sessions.begin(name.clone(), path.clone());
+    let (id, cancel, opening) = state.sessions.begin(name.clone(), path.clone(), then);
     let _ = app.emit("archive", &opening);
 
     let app = app.clone();
@@ -476,8 +511,8 @@ mod tests {
     #[test]
     fn a_new_session_cancels_and_replaces_the_previous_one() {
         let sessions = Sessions::default();
-        let (first, cancel_first, _) = sessions.begin("a.zip".into(), "/a.zip".into());
-        let (second, _, _) = sessions.begin("b.zip".into(), "/b.zip".into());
+        let (first, cancel_first, _) = sessions.begin("a.zip".into(), "/a.zip".into(), None);
+        let (second, _, _) = sessions.begin("b.zip".into(), "/b.zip".into(), None);
         assert!(cancel_first.is_cancelled());
         assert_ne!(first, second);
         // the first analysis ends late: ignored
@@ -508,7 +543,8 @@ mod tests {
     #[test]
     fn a_locked_session_can_be_unlocked_once_listed_as_locked() {
         let sessions = Sessions::default();
-        let (id, _, _) = sessions.begin("x.7z".into(), "/x.7z".into());
+        let (id, _, _) =
+            sessions.begin("x.7z".into(), "/x.7z".into(), Some(AfterOpen::ExtractHere));
         let locked = ArchiveEvent::Locked {
             session: id,
             name: "x.7z".into(),
@@ -517,6 +553,8 @@ mod tests {
         let unlocking = sessions.unlocking(id).unwrap();
         assert_eq!(unlocking.path, PathBuf::from("/x.7z"));
         assert!(unlocking.archive.is_none());
+        // « Extract Here » from the Finder waits for the names to be unlocked
+        assert_eq!(sessions.take_after_open(id), None);
         sessions.close();
         assert!(sessions.unlocking(id).is_none());
     }

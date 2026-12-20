@@ -11,6 +11,8 @@ use crate::prefs::{Appearance, Choices, Palette, ViewMode};
 use crate::state::AppState;
 
 const ABOUT: &str = "about";
+const CHECK_UPDATES: &str = "checkUpdates";
+const AUTO_UPDATE: &str = "autoUpdate";
 const OPEN: &str = "open";
 const NEW_ARCHIVE: &str = "newArchive";
 const EXTRACT_ALL: &str = "extractAll";
@@ -48,6 +50,21 @@ pub fn build<R: Runtime>(
         true,
         &[
             &MenuItem::with_id(app, ABOUT, t("menu.about"), true, None::<&str>)?,
+            &MenuItem::with_id(
+                app,
+                CHECK_UPDATES,
+                t("menu.checkUpdates"),
+                true,
+                None::<&str>,
+            )?,
+            &CheckMenuItem::with_id(
+                app,
+                AUTO_UPDATE,
+                t("menu.autoUpdate"),
+                true,
+                choices.auto_update,
+                None::<&str>,
+            )?,
             &sep()?,
             &PredefinedMenuItem::services(app, Some(t("menu.services")))?,
             &sep()?,
@@ -263,6 +280,10 @@ pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
             crate::create::pick_sources(app);
             return;
         }
+        CHECK_UPDATES => {
+            crate::update::check_now(app);
+            return;
+        }
         EXTRACT_ALL => Some(MenuAction::ExtractAll),
         EXTRACT_SELECTION => Some(MenuAction::ExtractSelection),
         _ => None,
@@ -285,6 +306,8 @@ pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
         state.update(|c| c.palette = palette)
     } else if let Some(mode) = id.strip_prefix(MODE).and_then(ViewMode::from_id) {
         state.update(|c| c.layout.mode = mode)
+    } else if id == AUTO_UPDATE {
+        state.update(|c| c.auto_update = !c.auto_update)
     } else if id == SIDEBAR {
         state.update(|c| c.layout.sidebar = !c.layout.sidebar)
     } else if id == INSPECTOR {

@@ -3,4 +3,4 @@
 /**
  * What `extract` writes out.
  */
-export type ExtractTarget = { "kind": "all" } | { "kind": "selection", view: number, ranges: Array<[number, number]>, };
+export type ExtractTarget = { "kind": "all" } | { "kind": "here" } | { "kind": "selection", view: number, ranges: Array<[number, number]>, };

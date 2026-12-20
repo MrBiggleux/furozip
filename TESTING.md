@@ -1,8 +1,9 @@
 # Manual checks
 
 Automated tests cover what can be scripted (`cargo test --workspace`). This list
-holds what needs a person, a real Mac or another machine. It grows with each
-development step; every acceptance criterion ends up either here or in a test.
+holds what needs a person, a real Mac, a Linux desktop or another machine. It
+grows with each development step; every acceptance criterion ends up either here
+or in a test.
 
 ## Step 1: engine validation (macOS, Apple Silicon)
 
@@ -418,6 +419,90 @@ Before the last line, copy a dozen of your own photos (JPEG, PNG, HEIC, one over
 - [ ] Nothing is written: `ls "$TMPDIR"` and the private folder stay as they were while
       thumbnails load (the bytes go from 7zz to memory, then to WebKit).
 
+## Step 12: updates (macOS)
+
+Needs two published releases with the updater, say 0.2.0 and 0.2.1 (a
+pre-release is never offered: see `docs/release.md`). Install 0.2.0 in
+Applications from its disk image.
+
+- [ ] Furozip menu: « Rechercher les mises à jour… » and, checked,
+      « Rechercher automatiquement les mises à jour ».
+- [ ] Before 0.2.1 is published: « Rechercher les mises à jour… » shows « Furozip est à
+      jour » in the corner card, which goes away by itself after a few seconds.
+- [ ] Publish 0.2.1, relaunch 0.2.0 and wait five seconds: the card rises from the
+      corner, « Furozip 0.2.1 est disponible », the cloth breathing. « Nouveautés » opens
+      the release page in the browser. « Plus tard » puts it away; the menu brings it back.
+- [ ] « Installer »: the progress bar fills, then « Furozip 0.2.1 est installé » as the
+      cloth ties itself. Start an extraction meanwhile: the update card waits behind
+      the job card, then « Redémarrer » stays disabled until the extraction ends.
+- [ ] « Redémarrer »: the app quits and comes back; À propos says 0.2.1. No Gatekeeper
+      question, and `spctl --assess --type execute --verbose=2 /Applications/Furozip.app`
+      still says `source=Notarized Developer ID`.
+- [ ] Wi-Fi off: launching says nothing; « Rechercher les mises à jour… » says the check
+      failed, with the reason in small print.
+- [ ] Uncheck « Rechercher automatiquement… », quit and relaunch with 0.2.1 published on
+      an older copy: no card appears; the menu still checks on demand.
+- [ ] Open 0.2.0 straight from its mounted disk image and install: the card says to move
+      Furozip to Applications first.
+- [ ] Réduire les animations: the card only fades in.
+
+## Step 13: Finder services (macOS)
+
+macOS registers the services of an app in Applications. After installing a new
+build, the list may need a refresh:
+
+```bash
+/System/Library/CoreServices/pbs -update
+```
+
+- [ ] Right-click a few files and a folder in the Finder › Services (or « Actions
+      rapides » › « Personnaliser… » if the submenu is hidden): « Compresser avec
+      Furozip ». Furozip comes to the front with the creation form, the selection
+      listed, the archive to be saved next to it. Same with Furozip not running.
+- [ ] On a `.zip` holding several files: « Extraire ici avec Furozip ». A folder named
+      after the archive appears next to it (« Photos 2 » if « Photos » exists) with
+      the files; the job card shows the progress.
+- [ ] On a `.zip` holding a single folder: the folder appears next to the archive, not
+      inside another one. Extract it again: the conflict dialog asks.
+- [ ] On a `.7z`, a `.rar` and a `.tar.gz`: the two « Extraire » services are there too.
+      (If one is missing, its type is unknown to macOS: note which.)
+- [ ] « Extraire avec Furozip… » asks where with the folder panel.
+- [ ] A 7z with hidden names: the window asks for the password, then extracts.
+      Content-only encryption: the password dialog appears, then it extracts.
+- [ ] An archive with an unsafe entry: it opens with the warning, nothing extracted.
+- [ ] System language in English, then French: the service names follow.
+- [ ] Réglages Système › Clavier › Raccourcis clavier › Services › Fichiers et dossiers:
+      the three Furozip services are listed and checked.
+
+## Step 14: Linux packages (x86-64 and ARM64)
+
+On a fresh Ubuntu 22.04 or 24.04 (a virtual machine is fine; an ARM64 one, or a
+Raspberry Pi 5 with a 64-bit system, for the ARM64 packages), with the files of
+a draft release or of a CI run's « Artifacts ».
+
+- [ ] `sudo apt install ./Furozip_<version>_amd64.deb`: it pulls WebKitGTK in.
+      Furozip appears in the applications, with its icon. `which 7zz` finds
+      nothing (or the distribution's own), `/usr/bin/furozip-7zz` exists.
+- [ ] With the distribution's `7zip` package installed too: both install side by side.
+- [ ] Files: right-click a `.zip`, a `.7z` and a `.tar.gz` › « Ouvrir avec une autre
+      application »: Furozip is listed. Open one: it shows its contents.
+- [ ] With Furozip open, double-click another archive in Files: the same window
+      opens it, no second window.
+- [ ] Steps 4 to 7 in short: browse, preview, extract a selection, extract with a
+      password, create a 7z with a password; accented names intact.
+- [ ] Light and dark themes follow the system (GNOME › Apparence).
+- [ ] Quit: `~/.cache` and `/tmp` hold nothing of Furozip's.
+- [ ] Fedora 40 or later: `sudo dnf install ./Furozip-<version>-1.x86_64.rpm`, then the
+      first three checks.
+- [ ] AppImage: `chmod +x Furozip_<version>_amd64.AppImage` and run it, on a system
+      without the `.deb`. It opens archives given on the command line.
+- [ ] Updates (once a later version is published): the AppImage offers it,
+      downloads, restarts as the new version, in place. The `.deb` offers it, asks
+      for the password (pkexec), restarts as the new version. A copy run with
+      `cargo run` or from `target/release` says it cannot update itself.
+- [ ] Same checks with the ARM64 packages (`_arm64.deb`, `_aarch64.AppImage`,
+      `.aarch64.rpm`).
+
 ## Acceptance criteria (V1)
 
 | Criterion | Where it is verified |
@@ -438,4 +523,5 @@ Before the last line, copy a dozen of your own photos (JPEG, PNG, HEIC, one over
 | Animations respect « Réduire les animations » | CSS `prefers-reduced-motion` rules for every animation; app: step 8 checks above |
 | Fully usable from the keyboard | UI: native dialogs (`useModal` gives the focus back), radios and buttons; app: step 3 to step 8 checks above |
 | Installs on a fresh account without a Gatekeeper alert | CI: `release.yml` fails unless `codesign`, `stapler` and `spctl` accept the app, `7zz` and the disk image (hardened runtime, timestamp, one team); app: step 9 checks above |
+| Updates install only when signed with Furozip's key | plugin: minisign check before anything is replaced; CI: `release.yml` checks the updater archive's key id against `plugins.updater.pubkey` and that the app inside it is signed, notarized and stapled; app: step 12 checks above |
 | Everything else | added as the steps land |

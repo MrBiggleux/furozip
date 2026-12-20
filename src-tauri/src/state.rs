@@ -10,6 +10,7 @@ use crate::jobs::Jobs;
 use crate::locales;
 use crate::prefs::{Choices, Preferences, resolve_language};
 use crate::session::Sessions;
+use crate::update::Updates;
 
 pub struct AppState {
     pub temp: PrivateTemp,
@@ -24,6 +25,8 @@ pub struct AppState {
     pub creations: Creations,
     /// Staging folders in use, swept at startup and at quit.
     pub journal: Journal,
+    /// The update offered, downloading or installed.
+    pub updates: Updates,
 }
 
 impl AppState {
