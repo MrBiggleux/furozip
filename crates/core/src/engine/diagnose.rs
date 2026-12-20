@@ -106,6 +106,15 @@ mod tests {
             ),
             Status::Failed(AppError::WrongPasswordOrCorrupt)
         );
+        // the same wrong password, when the garbage happens to decompress
+        assert_eq!(
+            diagnose(
+                2,
+                b"",
+                "ERROR: CRC Failed in encrypted file. Wrong password? : a.txt"
+            ),
+            Status::Failed(AppError::WrongPasswordOrCorrupt)
+        );
         assert!(matches!(
             diagnose(
                 2,

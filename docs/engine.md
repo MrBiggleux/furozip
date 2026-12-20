@@ -38,7 +38,7 @@ an Apple Silicon Mac on 2026-12-17 (all tests passing); it adds notes where macO
 | 3 | `-mhe=on` hides the list; `l -slt` with stdin closed | exit 255 | ✅ exit 255, `Break signaled`, no name leaked | ✅ | `hidden_names_list_with_closed_stdin_is_255_and_leaks_nothing` |
 | 4 | Wrong password, hidden names | exit 2, ambiguous | ✅ exit 2, `Cannot open encrypted archive. Wrong password?` | ✅ | `hidden_names_wrong_password_is_2_with_ambiguous_message` |
 | 5 | Retry without reopening | — | ✅ each attempt is a separate process | ✅ | `hidden_names_retry_with_right_password_lists` |
-| 6 | Wrong password, visible names (7z) | — | ✅ `t`/`x` exit 2, `Data Error in encrypted file. Wrong password? : <entry>` | ✅ | `visible_names_test_and_extract` |
+| 6 | Wrong password, visible names (7z) | — | ✅ `t`/`x` exit 2, `Data Error in encrypted file. Wrong password? : <entry>`, or `CRC Failed in encrypted file…` when the wrong key's garbage happens to decompress (depends on the random IV) | ✅ | `visible_names_test_and_extract` |
 | 7 | ZIP default cipher | ZipCrypto | ✅ `Method = ZipCrypto Store` | ✅ | `zip_defaults_to_zipcrypto_via_stdin` |
 | 8 | ZIP AES-256 | `-mem=AES256` | ✅ `Method = AES-256 …` | ✅ | `zip_aes256_with_mem_switch` |
 | 9 | Encrypted ZIP created with the password on stdin | never tested | ✅ | ✅ | same |

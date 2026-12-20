@@ -93,7 +93,9 @@ jobs:
       - name: Check the updater's public key
         run: |
           pubkey="$(jq -r .plugins.updater.pubkey src-tauri/tauri.conf.json)"
-          if ! printf '%s' "$pubkey" | base64 -d 2>/dev/null | grep -q '^untrusted comment: minisign public key'; then
+          # decoded first: grep -q at the end of a pipe can fail it under pipefail
+          decoded="$(printf '%s' "$pubkey" | base64 -d 2>/dev/null || true)"
+          if [[ "$decoded" != "untrusted comment: minisign public key"* ]]; then
             echo "::error::plugins.updater.pubkey in src-tauri/tauri.conf.json is not a public key (docs/release.md, « Updater key »)"
             exit 1
           fi

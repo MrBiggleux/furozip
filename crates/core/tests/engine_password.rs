@@ -181,12 +181,14 @@ fn visible_names_test_and_extract() {
     create(&sb, "x.7z", &[]);
     run(&sb.root, ["t", "x.7z"], Input::Closed).assert_code(255);
     let wrong = run(&sb.root, ["t", "x.7z"], Input::Password("wrong")).assert_code(2);
+    // Which one depends on the archive's random IV: a wrong key yields garbage
+    // that LZMA either rejects (Data Error) or decodes to the wrong bytes (CRC
+    // Failed). Both name the password, which is what diagnose() looks for.
+    let err = wrong.err();
     assert!(
-        wrong
-            .err()
-            .contains("Data Error in encrypted file. Wrong password?"),
-        "{}",
-        wrong.err()
+        err.contains("Data Error in encrypted file. Wrong password?")
+            || err.contains("CRC Failed in encrypted file. Wrong password?"),
+        "{err}"
     );
     run(&sb.root, ["t", "x.7z"], Input::Password(PASSWORD)).assert_code(0);
 

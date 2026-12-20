@@ -129,7 +129,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE-ME: npx tauri signer generate, see docs/release.md",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDYzRTM4RTFBMUVFRTI1RjcKUldUM0plNGVHbzdqWTJidDdqYzR0Y1dKZnB0ZkFuYkN3R1lPbmZxRHFBekRyaEJEUXM2SldNeEkK",
       "endpoints": [
         "https://github.com/MrBiggleux/furozip/releases/latest/download/latest.json"
       ]
