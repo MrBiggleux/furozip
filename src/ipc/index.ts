@@ -4,6 +4,7 @@ import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef } from "react";
 import type { About } from "./bindings/About";
+import type { AddOffer } from "./bindings/AddOffer";
 import type { AfterOpen } from "./bindings/AfterOpen";
 import type { ArchiveEvent } from "./bindings/ArchiveEvent";
 import type { ConflictChoice } from "./bindings/ConflictChoice";
@@ -25,6 +26,7 @@ import type { ViewInfo } from "./bindings/ViewInfo";
 
 export type {
   About,
+  AddOffer,
   AfterOpen,
   ArchiveEvent,
   ConflictChoice,
@@ -129,6 +131,19 @@ export const commands = {
    */
   createArchive: (offer: number, options: CreateOptions, password: string | null, events: Channel<JobEvent>) =>
     invoke<boolean>("create_archive", { offer, options, password, events }),
+  /** Offers an empty archive to the creation form: it arrives as `create-request`. */
+  offerEmptyArchive: () => invoke<void>("offer_empty_archive"),
+  /** Rust shows the panel to choose what to add; the choice arrives as `add-request`. */
+  pickAdditions: () => invoke<void>("pick_additions"),
+  /**
+   * Adds an offer's files into the folder `dir` of the archive, reporting on
+   * `events`. Once they are in, Rust shows the archive again (`opened`, new
+   * session, that folder), then sends `done`. Rejects with `passwordRequired`
+   * (the offer stays: unlock, then call again) or when the archive cannot take
+   * them. `false`: the offer or the archive was replaced, or another job runs.
+   */
+  addFiles: (session: number, dir: NodeId, offer: number, events: Channel<JobEvent>) =>
+    invoke<boolean>("add_files", { session, dir, offer, events }),
   /** Asked once when an archive is shown: the Finder opened it to be extracted. */
   afterOpen: (session: number) => invoke<AfterOpen | null>("after_open", { session }),
   /** Opens the archive a finished creation wrote. */
@@ -152,6 +167,8 @@ interface Events {
   "drag-hover": DragHover;
   /** Files and folders to compress: open the creation form. */
   "create-request": CreateOffer;
+  /** Files and folders to add to the open archive, in the folder shown. */
+  "add-request": AddOffer;
   /** An update is offered, downloading, installed, or a check from the menu answered. */
   update: UpdateEvent;
 }

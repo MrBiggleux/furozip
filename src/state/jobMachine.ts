@@ -13,11 +13,13 @@ export type JobRequest =
   | { kind: "open"; session: number; view: number; index: number }
   /** Rows dragged out of the window: a job only once they are dropped. */
   | { kind: "drag"; session: number; view: number; ranges: Array<[number, number]> }
-  | { kind: "create"; offer: number; options: CreateOptions };
+  | { kind: "create"; offer: number; options: CreateOptions }
+  /** Files Rust offered (`add-request`), into the folder `dir` shown. */
+  | { kind: "add"; session: number; dir: number; offer: number };
 
 export type JobKind = JobRequest["kind"];
 
-/** Rust asks for a password only to read an archive, never to create one. */
+/** Rust asks for a password only for an archive already open, never to create one. */
 export type ReadRequest = Exclude<JobRequest, { kind: "create" }>;
 
 /** Where a running job stands, as last reported by Rust. */

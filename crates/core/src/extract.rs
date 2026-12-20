@@ -100,8 +100,9 @@ pub struct ItemInfo {
     pub modified: Option<i64>,
 }
 
-/// An item of the same name already exists where an extracted item goes.
-/// Folders merge without asking; this is asked file by file.
+/// An item of the same name already exists where an extracted (or added)
+/// item goes. Extracting, folders merge without asking and this is asked file
+/// by file; adding, it is asked for each item added.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ts_rs::TS)]
 #[ts(export)]
 #[serde(rename_all = "camelCase")]
@@ -111,6 +112,9 @@ pub struct Conflict {
     pub folder: String,
     pub existing: ItemInfo,
     pub incoming: ItemInfo,
+    /// « Replace » replaces an existing folder whole (adding to an archive,
+    /// as the Finder does), rather than being withheld from it (extracting).
+    pub replaces_folders: bool,
 }
 
 /// How an extraction talks to whoever started it.
@@ -507,6 +511,7 @@ async fn merge(
                                     .unwrap_or_default(),
                                 existing: info(&existing),
                                 incoming: info(&incoming),
+                                replaces_folders: false,
                             };
                             let answer = reporter
                                 .conflict(conflict)
@@ -555,7 +560,7 @@ async fn merge(
     Ok((skipped, top_level))
 }
 
-fn info(meta: &fs::Metadata) -> ItemInfo {
+pub(crate) fn info(meta: &fs::Metadata) -> ItemInfo {
     let kind = if meta.is_dir() {
         RowKind::Dir
     } else if meta.is_symlink() {
@@ -589,21 +594,8 @@ fn count_files(path: &Path) -> io::Result<u32> {
 /// "name 2.ext", "name 3.ext"… (the extension is kept for files only, and a
 /// leading dot is not an extension).
 pub fn free_name(dir: &Path, name: &OsStr, is_dir: bool) -> io::Result<PathBuf> {
-    let bytes = name.as_bytes();
-    let split = if is_dir {
-        None
-    } else {
-        bytes.iter().rposition(|b| *b == b'.').filter(|at| *at > 0)
-    };
-    let (stem, ext) = match split {
-        Some(at) => bytes.split_at(at),
-        None => (bytes, &b""[..]),
-    };
     for n in 2u32.. {
-        let mut candidate = stem.to_vec();
-        candidate.extend_from_slice(format!(" {n}").as_bytes());
-        candidate.extend_from_slice(ext);
-        let path = dir.join(OsStr::from_bytes(&candidate));
+        let path = dir.join(OsStr::from_bytes(&numbered(name.as_bytes(), is_dir, n)));
         match fs::symlink_metadata(&path) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(path),
             Err(e) => return Err(e),
@@ -611,6 +603,23 @@ pub fn free_name(dir: &Path, name: &OsStr, is_dir: bool) -> io::Result<PathBuf> 
         }
     }
     unreachable!("a free name exists")
+}
+
+/// `name n`, before a file's extension: « photo 2.jpg », « Photos 2 ».
+pub(crate) fn numbered(name: &[u8], is_dir: bool, n: u32) -> Vec<u8> {
+    let split = if is_dir {
+        None
+    } else {
+        name.iter().rposition(|b| *b == b'.').filter(|at| *at > 0)
+    };
+    let (stem, ext) = match split {
+        Some(at) => name.split_at(at),
+        None => (name, &b""[..]),
+    };
+    let mut candidate = stem.to_vec();
+    candidate.extend_from_slice(format!(" {n}").as_bytes());
+    candidate.extend_from_slice(ext);
+    candidate
 }
 
 /// "Photos.tar.gz" → "Photos": the folder that receives an archive with several

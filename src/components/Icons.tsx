@@ -170,6 +170,23 @@ export function CompressIcon(props: IconProps) {
   );
 }
 
+/** A folder with a plus: files go into the archive's folder shown. */
+export function AddIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path
+        d="M14 8V5.3c0-.7-.6-1.3-1.3-1.3H8L6.6 2.5H3.3C2.6 2.5 2 3.1 2 3.8v8.4c0 .7.6 1.3 1.3 1.3H8.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path d="M12.5 10v5M10 12.5h5" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+    </Icon>
+  );
+}
+
 /** The four view modes, for the switch under the toolbar. */
 export function ViewModeIcon({ mode, ...props }: IconProps & { mode: "details" | "list" | "compact" | "grid" }) {
   const line = { stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round" as const };

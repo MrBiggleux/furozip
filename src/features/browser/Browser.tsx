@@ -1,5 +1,6 @@
 import { type CSSProperties, type ReactNode, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
+  AddIcon,
   CompressIcon,
   ExtractIcon,
   LockIcon,
@@ -33,7 +34,6 @@ import { Splitter } from "./Splitter";
 import { TilePane } from "./TilePane";
 import { useView } from "./useView";
 
-const ROOT: NodeId = 0;
 
 /** The same bounds as Rust's `Layout::clamped`, and its defaults. */
 const SIDEBAR = { min: 160, max: 420, initial: 220 };
@@ -48,6 +48,8 @@ export function formatLabel(format: string, name: string): string {
 interface Props {
   session: number;
   summary: ArchiveSummary;
+  /** The folder shown first: the root, or where files were just added. */
+  startDir: NodeId;
   jobs: Jobs;
   /** Panels shown and their widths, from the preferences Rust keeps. */
   layout: Layout;
@@ -57,10 +59,10 @@ interface Props {
  * An open archive: toolbar, then the folder tree, the list and the inspector
  * side by side. Keyed by session in App.
  */
-export function Browser({ session, summary, jobs, layout }: Props) {
+export function Browser({ session, summary, startDir, jobs, layout }: Props) {
   const t = useT();
   const format = useFormat();
-  const [dir, setDir] = useState<NodeId>(ROOT);
+  const [dir, setDir] = useState<NodeId>(startDir);
   const [sort, setSort] = useState<Sort>({ key: "name", descending: false });
   const [search, setSearch] = useState("");
   const query = useDebounced(search.trim(), 150);
@@ -134,6 +136,13 @@ export function Browser({ session, summary, jobs, layout }: Props) {
     }
     jobs.extract(session, target);
   };
+
+  // Files chosen in the panel or dropped on the « Add » zone: into the folder
+  // shown (Rust's answer, in case the one asked for no longer exists)
+  const canAdd = summary.updatable && !jobs.busy;
+  useRustEvent("add-request", (offer) => {
+    if (offer.session === session && canAdd) jobs.add(session, view?.dir ?? dir, offer.offer);
+  });
 
   useRustEvent("menu", (action) => {
     if (action === "extractAll") extract("all");
@@ -212,6 +221,15 @@ export function Browser({ session, summary, jobs, layout }: Props) {
           disabled={!canExtract}
           onClick={() => extract(selected > 0 ? "selection" : "all")}
         />
+        {summary.updatable && (
+          <Tool
+            icon={<AddIcon />}
+            label={t("tool.add")}
+            hint={t("toolbar.add")}
+            disabled={!canAdd}
+            onClick={() => void commands.pickAdditions()}
+          />
+        )}
         <span className="toolbar-space" />
         <SearchField ref={searchField} value={search} onChange={setSearch} />
         <Tool

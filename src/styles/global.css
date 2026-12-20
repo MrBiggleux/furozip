@@ -1957,6 +1957,13 @@ button.tool[aria-pressed="true"]:hover {
   color: var(--accent);
 }
 
+/* three zones in a narrow window: the texts wrap, centred */
+.drop-split .drop-card span {
+  max-width: 22ch;
+  padding: 0 8px;
+  text-align: center;
+}
+
 /* ---------- Creating ---------- */
 
 .welcome-actions {

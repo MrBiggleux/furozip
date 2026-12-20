@@ -1,6 +1,7 @@
 //! The Tauri shell around `furozip-core`: window, native menus, preferences and
 //! the commands the UI may call. Rust decides, React displays.
 
+mod add;
 mod commands;
 mod create;
 mod jobs;
@@ -66,6 +67,7 @@ pub fn run() {
                 sessions: Default::default(),
                 jobs: Default::default(),
                 creations: Default::default(),
+                additions: Default::default(),
                 journal,
                 updates: Default::default(),
             });
@@ -108,6 +110,9 @@ pub fn run() {
             commands::pick_sources,
             commands::change_create_folder,
             commands::create_archive,
+            commands::offer_empty_archive,
+            commands::pick_additions,
+            commands::add_files,
             commands::open_job,
             commands::update_state,
             commands::install_update,

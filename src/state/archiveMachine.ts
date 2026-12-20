@@ -14,7 +14,11 @@ export type ArchiveState =
   | { status: "locked"; session: number; name: string; error: AppError | null }
   /** A password is on its way to Rust; the form waits. */
   | { status: "unlocking"; session: number; name: string }
-  | { status: "open"; session: number; summary: ArchiveSummary }
+  /**
+   * `dir`: the folder to show first. `refreshed`: the same archive, read
+   * again after files were added to it.
+   */
+  | { status: "open"; session: number; summary: ArchiveSummary; dir: number; refreshed: boolean }
   | { status: "failed"; session: number; name: string; error: AppError };
 
 /**
@@ -45,7 +49,13 @@ export function archiveReducer(state: ArchiveState, action: ArchiveAction): Arch
       if (action.session === current) return state;
       return { status: "analyzing", session: action.session, name: action.name };
     case "opened":
-      return { status: "open", session: action.session, summary: action.summary };
+      return {
+        status: "open",
+        session: action.session,
+        summary: action.summary,
+        dir: action.dir,
+        refreshed: action.refreshed,
+      };
     case "locked":
       // already locked (a repeated state query): keep the error shown
       if (state.status === "locked" && action.session === current) return state;

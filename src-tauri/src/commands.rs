@@ -16,7 +16,7 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::create::{CreateOptions, OfferId};
-use crate::jobs::{self, CreateJob, ExtractTarget, JobEvent, JobId, JobKind};
+use crate::jobs::{self, AddJob, CreateJob, ExtractTarget, JobEvent, JobId, JobKind};
 use crate::prefs::{Layout, Preferences};
 use crate::session::{AfterOpen, ArchiveEvent, Inspection, SessionId, Target, ViewId, ViewInfo};
 use crate::state::AppState;
@@ -163,6 +163,8 @@ pub async fn unlock<R: Runtime>(
                 let event = ArchiveEvent::Opened {
                     session,
                     summary: archive.summary(),
+                    dir: NodeId::ROOT,
+                    refreshed: false,
                 };
                 if state
                     .sessions
@@ -416,6 +418,56 @@ pub fn create_archive<R: Runtime>(
     let started = jobs::start_create(&app, events, work);
     if started {
         state.creations.take(offer);
+    }
+    Ok(started)
+}
+
+/// Offer an empty archive to the creation form (`create-request`).
+#[tauri::command]
+pub fn offer_empty_archive<R: Runtime>(app: AppHandle<R>) {
+    crate::create::offer_empty(&app);
+}
+
+/// The panel to choose files to add to the open archive; they come back as
+/// an `add-request` event.
+#[tauri::command]
+pub fn pick_additions<R: Runtime>(app: AppHandle<R>) {
+    crate::add::pick(&app);
+}
+
+/// Add the offered files into the folder `dir` of the archive, reporting on
+/// `events`; the archive is then shown again, in that folder, under a new
+/// session. `false`: the offer or the session was replaced, or another job
+/// runs. `PasswordRequired`: call `unlock`, then try again: the offer stays.
+/// Refused before anything starts (a format that takes no files, a source
+/// gone): the error.
+#[tauri::command]
+pub fn add_files<R: Runtime>(
+    app: AppHandle<R>,
+    session: SessionId,
+    dir: NodeId,
+    offer: OfferId,
+    events: Channel<JobEvent>,
+) -> Result<bool, AppError> {
+    let state = app.state::<AppState>();
+    if state.jobs.busy() {
+        return Ok(false);
+    }
+    let Some(sources) = state.additions.get(offer, session) else {
+        return Ok(false);
+    };
+    let Some(target) = state.sessions.addition(session, dir) else {
+        return Ok(false);
+    };
+    let work = AddJob {
+        session,
+        target,
+        sources,
+    };
+    furozip_core::update::check(&work.request())?;
+    let started = jobs::start_add(&app, events, work);
+    if started {
+        state.additions.take(offer);
     }
     Ok(started)
 }

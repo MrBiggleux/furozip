@@ -78,6 +78,8 @@ pub struct ArchiveSummary {
     pub total_size: u64,
     pub root_count: usize,
     pub unsafe_entries: Vec<UnsafeEntry>,
+    /// Files can be added to it ([`crate::update::updatable`]).
+    pub updatable: bool,
 }
 
 impl Archive {
@@ -258,6 +260,7 @@ impl Archive {
             total_size: root.size.unwrap_or(0),
             root_count: root.children.len(),
             unsafe_entries: self.unsafe_entries.clone(),
+            updatable: crate::update::updatable(self),
         }
     }
 }

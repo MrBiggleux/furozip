@@ -7,6 +7,7 @@ import {
   commands,
   type ExtractTarget,
   type JobEvent,
+  type NodeId,
 } from "../ipc";
 import { asAppError } from "../ipc/errors";
 import { initialJobState, isBusy, type JobRequest, type JobState, jobReducer } from "./jobMachine";
@@ -26,6 +27,11 @@ export interface Jobs {
    * when Rust refuses it before starting (the form shows it), else `null`.
    */
   create: (offer: number, options: CreateOptions, password: string | null) => Promise<AppError | null>;
+  /**
+   * Adds the files of an `add-request` offer into the folder `dir` shown.
+   * Rust then shows the archive again, in that folder.
+   */
+  add: (session: number, dir: NodeId, offer: number) => void;
   /** Answers the password dialog: checked by Rust, then the request starts again. */
   unlock: (password: string) => void;
   /** Closes the password dialog without extracting. */
@@ -51,6 +57,8 @@ function call(request: JobRequest, events: Channel<JobEvent>, password: string |
       return Promise.resolve(false);
     case "create":
       return commands.createArchive(request.offer, request.options, password, events);
+    case "add":
+      return commands.addFiles(request.session, request.dir, request.offer, events);
     default: {
       const unhandled: never = request;
       return unhandled;
@@ -141,6 +149,9 @@ export function useJobs(): Jobs {
           dispatch({ type: "event", run, event: { kind: "failed", error } });
         }
       });
+    },
+    add: (session, dir, offer) => {
+      if (!isBusy(state)) void launch({ kind: "add", session, dir, offer });
     },
     create: (offer, options, password) =>
       isBusy(state) ? Promise.resolve(null) : launch({ kind: "create", offer, options }, password),

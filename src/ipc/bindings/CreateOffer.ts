@@ -4,7 +4,11 @@ import type { SourceItem } from "./SourceItem";
 /**
  * Sent as the `create-request` event: open the creation form.
  */
-export type CreateOffer = { offer: number, items: Array<SourceItem>, 
+export type CreateOffer = { offer: number, 
+/**
+ * None: an empty archive, to add files to later.
+ */
+items: Array<SourceItem>, 
 /**
  * The archive's name without its extension.
  */
