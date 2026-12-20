@@ -27,8 +27,9 @@ cargo test --workspace
 
 `cargo test` regenerates the TypeScript types in `src/ipc/bindings`: commit them
 with the Rust change. The CI runs the same checks on Linux, then builds the app
-on macOS; the unsigned disk image can be downloaded from the run's
-« Artifacts » to try the change.
+on macOS and on Linux (x86-64 and ARM64); the unsigned disk image, AppImages,
+`.deb` and `.rpm` can be downloaded from the run's « Artifacts » to try the
+change.
 
 Keep to the principles in the README: the web view never touches the disk, and
 a new command needs its `allow-…` permission in `src-tauri/build.rs` and

@@ -12,6 +12,13 @@ const failedTitle: Record<UpdateStep, MessageKey> = {
   check: "update.failed.check",
   install: "update.failed.install",
   location: "update.failed.location",
+  package: "update.failed.package",
+};
+
+/** A sentence that says what to do, instead of the technical detail. */
+const failedBody: Partial<Record<UpdateStep, MessageKey>> = {
+  location: "update.failed.locationBody",
+  package: "update.failed.packageBody",
 };
 
 /**
@@ -113,14 +120,15 @@ export function UpdateCard({ update, busy }: { update: UpdateHandle; busy: boole
       );
     case "failed": {
       const retry = state.step === "install" && state.version !== null;
+      const body = failedBody[state.step];
       return (
         <section className="job update" role="alert">
           <div className="update-head">
             <WarningIcon className="job-icon update-warning" />
             <div className="update-text">
               <strong>{t(failedTitle[state.step])}</strong>
-              {state.step === "location" ? (
-                <p>{t("update.failed.locationBody")}</p>
+              {body ? (
+                <p>{t(body)}</p>
               ) : (
                 <p className="update-detail" title={state.detail}>
                   {state.detail}

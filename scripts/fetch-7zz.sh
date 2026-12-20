@@ -2,6 +2,9 @@
 # Downloads the pinned 7zz engine for a target triple, verifies it against
 # sidecar/7zz.toml and installs it as the Tauri sidecar:
 #   src-tauri/binaries/7zz-<target-triple>
+# On Linux also as src-tauri/binaries/furozip-7zz-<target-triple>: the packages
+# install it in /usr/bin, where `7zz` belongs to the distribution's 7zip package
+# (src-tauri/tauri.linux.conf.json).
 #
 # Usage: scripts/fetch-7zz.sh [target-triple]   (default: rustc host triple)
 #        FUROZIP_PIN=1 scripts/fetch-7zz.sh ... (print digests, install nothing)
@@ -34,7 +37,15 @@ url="$(field "$triple" url)"
 want_archive="$(field "$triple" archive_sha256)"
 want_binary="$(field "$triple" binary_sha256)"
 
+# the Linux packages' name for it, next to the one the tests use
+linux_copy() {
+  case "$triple" in
+    *-linux-*) install -m 0755 "$dest" "$root/src-tauri/binaries/furozip-7zz-$triple" ;;
+  esac
+}
+
 if [ -z "${FUROZIP_PIN:-}" ] && [ -f "$dest" ] && [ "$(sha256 "$dest")" = "$want_binary" ]; then
+  linux_copy
   echo "7zz $version for $triple already installed and verified: $dest"
   exit 0
 fi
@@ -64,4 +75,5 @@ fi
 
 mkdir -p "$(dirname "$dest")"
 install -m 0755 "$work/7zz" "$dest"
+linux_copy
 echo "Installed 7zz $version for $triple: $dest"

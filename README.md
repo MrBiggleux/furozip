@@ -2,17 +2,34 @@
 
 [![CI](https://github.com/MrBiggleux/furozip/actions/workflows/ci.yml/badge.svg)](https://github.com/MrBiggleux/furozip/actions/workflows/ci.yml)
 
-A desktop archive explorer for macOS, in the spirit of 7-Zip. The name comes
+A desktop archive explorer for macOS and Linux, in the spirit of 7-Zip. The name comes
 from the *furoshiki*, the Japanese wrapping cloth.
 
 Open, browse, preview and extract ZIP, 7z, RAR, TAR and many other formats;
 create ZIP, 7z and TAR archives, encrypted with AES-256 if you wish. In the
 Finder, right-click › Services offers « Compress with Furozip » on any
-selection, and « Extract Here » or « Extract with Furozip… » on an archive. For Macs
-with Apple silicon, macOS 14 or later: download the disk image from the
-[releases](https://github.com/MrBiggleux/furozip/releases). From version 0.2,
-Furozip updates itself: it offers each new release, signed, and installs it
-when you say so.
+selection, and « Extract Here » or « Extract with Furozip… » on an archive.
+
+## Install
+
+Download from the [releases](https://github.com/MrBiggleux/furozip/releases):
+
+| System | File |
+|---|---|
+| macOS 14 or later, Apple silicon | `Furozip_<version>_aarch64.dmg` |
+| Linux x86-64 | `Furozip_<version>_amd64.AppImage`, `.deb` (Debian, Ubuntu) or `.rpm` (Fedora, openSUSE) |
+| Linux ARM64 | `Furozip_<version>_aarch64.AppImage`, `_arm64.deb` or `.aarch64.rpm` |
+
+The Linux packages need WebKitGTK 4.1 (Ubuntu 22.04, Debian 12, Fedora 36 or
+later); the `.deb` and `.rpm` pull it in, and register Furozip as an
+application that opens archives. The AppImage runs anywhere once made
+executable (`chmod +x`).
+
+From version 0.2, Furozip updates itself: it offers each new release, signed,
+and installs it when you say so. On Linux, the AppImage replaces itself; the
+`.deb` and `.rpm` install the new package, asking for your password. A copy
+installed any other way (built from source, a distribution's package) says so
+and leaves updates to its installer.
 
 ## Principles
 
@@ -24,8 +41,17 @@ when you say so.
 
 ## Development
 
-Requirements: Rust (stable), Node.js 22, an Apple Silicon Mac running macOS 14
-or later. Linux x86-64 works for the engine tests (and runs the app with WebKitGTK).
+Requirements: Rust (stable), Node.js 22, and either an Apple Silicon Mac
+running macOS 14 or later, or Linux (x86-64 or ARM64) with WebKitGTK 4.1. On
+Debian and Ubuntu:
+
+```bash
+sudo apt install libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev patchelf file xdg-utils
+```
+
+On Linux the bundled 7zz is installed as `furozip-7zz` (`/usr/bin/7zz` belongs to
+the distributions' own `7zip` package), and a second launch hands its archive to
+the window already open. The Finder's services are macOS only.
 
 ```bash
 scripts/fetch-7zz.sh                 # pinned 7zz, verified against sidecar/7zz.toml
@@ -66,13 +92,15 @@ it. The UI and the native menus pick it up; the tests check that no key is missi
 
 Every push to `main` and every pull request runs `.github/workflows/ci.yml`:
 format, Clippy, the Rust and UI tests and the generated bindings on Linux, then
-the tests and an unsigned build on macOS, whose disk image can be downloaded
-from the run's « Artifacts ».
+the tests and unsigned builds on macOS (disk image) and on Linux x86-64 and
+ARM64 (AppImage, `.deb`, `.rpm`), which can be downloaded from the run's
+« Artifacts ».
 
 Pushing a `v*` tag runs `.github/workflows/release.yml` on GitHub: tests, a build
 signed with the Developer ID and the hardened runtime (`7zz` included),
-notarization of the app and the disk image, the signed updater archive and its
-`latest.json`, checks, and a draft release. `docs/release.md` lists the secrets
+notarization of the app and the disk image, the Linux packages for x86-64 and
+ARM64, the signed updater archives and their `latest.json`, checks, and a draft
+release. `docs/release.md` lists the secrets
 it needs and the procedure.
 
 ## Contributing

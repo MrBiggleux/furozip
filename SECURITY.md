@@ -9,7 +9,7 @@ telling us privately first.
 Use GitHub's private reporting: the repository's **Security** tab ›
 **Report a vulnerability**. Please do not open a public issue.
 
-Useful to include: the Furozip and macOS versions, what the archive does (a
+Useful to include: the Furozip version, the system (macOS version or Linux distribution), what the archive does (a
 sample if you can share one, or how to build it), and what happens.
 
 You will get an answer within a week. Fixes ship as a new release, which

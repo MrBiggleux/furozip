@@ -1,13 +1,17 @@
 # Releasing Furozip
 
 A release is a signed and notarized disk image for Macs with Apple silicon
-(macOS 14 or later), plus the signed archive installed copies update from.
+(macOS 14 or later), an AppImage, a `.deb` and an `.rpm` for Linux on x86-64
+and on ARM64, and the signatures installed copies check before they update.
 `.github/workflows/release.yml` builds it on GitHub when a `v*` tag is pushed,
 and nowhere else. During development, `.github/workflows/ci.yml` runs the
-checks on every push to `main` and every pull request, and builds an unsigned
-disk image (no secret needed).
+checks on every push to `main` and every pull request, and builds the same
+packages unsigned (no secret needed).
 
 ## What the workflow does
+
+Four jobs: `prepare`, then `macos` and `linux` (x86-64 and ARM64) side by side,
+then `publish`. The `macos` job:
 
 1. Checks that every secret below is set, that the tag matches the version
    in `Cargo.toml` and `package.json` (`v0.1.0`, or `v0.1.0-<anything>` for a
@@ -29,11 +33,32 @@ disk image (no secret needed).
    `spctl` accepts both; the re-signed `7zz` still runs. The app inside the
    updater archive passes the same checks, and its signature was made by the
    key the app trusts.
-8. Writes `latest.json`, the updater's manifest: the version, the archive's URL
-   and its signature.
-9. Drafts a GitHub release with the disk image, the updater archive and its
-   signature, `latest.json` and `SHA256SUMS.txt`. Nothing is public until
-   someone presses « Publish release ».
+
+The `linux` job runs on Ubuntu 22.04, the oldest supported one, so that the
+packages run on any distribution with its glibc or a newer one (Debian 12,
+Fedora 36, Ubuntu 22.04 and later), once on an x86-64 machine and once on an
+ARM64 one:
+
+1. Fetches the pinned `7zz` for its architecture and runs the tests.
+2. `npx tauri build --bundles appimage,deb,rpm`, with the settings of
+   `src-tauri/tauri.linux.conf.json`: `7zz` is installed as
+   `/usr/bin/furozip-7zz` (the distributions' `7zip` package owns
+   `/usr/bin/7zz`), and the `.desktop` file declares the archive types Furozip
+   opens. Each package is signed with the updater key.
+3. Verifies, and fails the release if any check fails: the `.deb` and `.rpm`
+   hold `furozip` and `furozip-7zz` but no `7zz`; the `.desktop` file lists the
+   archive types; `furozip-7zz` runs from the `.deb` and from the AppImage; the
+   three signatures were made by the key the app trusts.
+
+The `publish` job:
+
+1. Writes `latest.json`, the updater's manifest: the version, then for each
+   platform the URL of its package and its signature. A Mac looks for
+   `darwin-aarch64-app`; a Linux copy looks for `linux-<arch>-appimage`,
+   `-deb` or `-rpm`, according to the package it came from.
+2. Drafts a GitHub release with the disk image, the updater archive, the Linux
+   packages, every signature, `latest.json` and `SHA256SUMS.txt`. Nothing is
+   public until someone presses « Publish release ».
 
 No entitlements are needed: Furozip loads no plug-ins, its web content runs in
 WebKit's own system processes, and `7zz` is a signed child process from its own
@@ -170,8 +195,8 @@ This key is not Apple's: it is a minisign key made once, for Furozip only.
 3. Follow the run in the Actions tab (20 to 40 minutes, most of it Apple's
    notary service). When it succeeds, a draft release waits under Releases.
 4. Download the disk image from the draft and go through « Step 9 » of
-   `TESTING.md`. Then publish the draft, or tag the same commit `v0.2.0` for the
-   final release.
+   `TESTING.md`, then the Linux packages and « Step 14 ». Then publish the
+   draft, or tag the same commit `v0.2.0` for the final release.
 5. Once the final release is published, installed copies find it within a day
    (at their next launch, or Furozip › Check for Updates…). GitHub serves
    `releases/latest/download/latest.json` from the latest published release
@@ -201,5 +226,11 @@ git tag -d v0.2.0-rc.1
 - The disk image window opens without the arranged icons and background: Tauri
   cannot run Finder's layout script on a CI machine. Dragging the app to
   Applications works the same.
-- Apple silicon only. An Intel build would need a second `7zz` entry in
-  `sidecar/7zz.toml` and a second job.
+- Apple silicon only on macOS. An Intel build would need a second `7zz` entry
+  in `sidecar/7zz.toml` and a second job.
+- The Linux packages are not signed with GPG: their integrity comes from
+  HTTPS, `SHA256SUMS.txt` and, for updates, the updater signature. There is no
+  APT or DNF repository either: Furozip updates the package it was installed
+  from itself.
+- A Linux copy that did not come from one of these packages (built from source,
+  repackaged by a distribution) does not update itself: the update card says so.

@@ -150,6 +150,8 @@
   "update.failed.install": "The update could not be installed",
   "update.failed.location": "Move Furozip to Applications to update it",
   "update.failed.locationBody": "It runs from the disk image or a temporary copy, which cannot be replaced.",
+  "update.failed.package": "This copy of Furozip cannot update itself",
+  "update.failed.packageBody": "Update it the way you installed it, or install the AppImage, .deb or .rpm of the latest release.",
   "update.retry": "Try Again",
   "update.close": "Close",
   "error.wrongPasswordOrCorrupt": "Wrong password or damaged archive",

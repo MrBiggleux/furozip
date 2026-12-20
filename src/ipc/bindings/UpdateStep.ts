@@ -3,4 +3,4 @@
 /**
  * Why an update could not be had.
  */
-export type UpdateStep = "check" | "install" | "location";
+export type UpdateStep = "check" | "install" | "location" | "package";

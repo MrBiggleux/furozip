@@ -32,8 +32,13 @@ pub enum UpdateStep {
     /// Download, signature or replacement of the app.
     Install,
     /// The app runs from the disk image or a quarantined copy, which cannot be
-    /// replaced: it must be moved to Applications first.
+    /// replaced: it must be moved to Applications first (macOS).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Location,
+    /// Not installed from one of the release's packages (a development build,
+    /// or on Linux a binary that is neither the AppImage, the .deb nor the
+    /// .rpm): it is updated the way it was installed.
+    Package,
 }
 
 /// Sent as the `update` event, and by `update_state` for a window that loads later.
@@ -116,7 +121,7 @@ fn emit<R: Runtime>(app: &AppHandle<R>, event: UpdateEvent, remember: bool) {
 /// Starts the daily checks. Not in development builds: `tauri dev` would
 /// offer the published version, and installing it would replace `target/debug`.
 pub fn start<R: Runtime>(app: &AppHandle<R>) {
-    if cfg!(debug_assertions) {
+    if matches!(cannot_replace_app(), Some((UpdateStep::Package, _))) {
         return;
     }
     let app = app.clone();
@@ -201,12 +206,9 @@ pub async fn install<R: Runtime>(app: &AppHandle<R>) {
     };
     let version = update.version.clone();
 
-    if let Some(detail) = cannot_replace_app() {
+    if let Some((step, detail)) = cannot_replace_app() {
         state.updates.lock().installing = false;
-        let failed = UpdateEvent::Failed {
-            step: UpdateStep::Location,
-            detail,
-        };
+        let failed = UpdateEvent::Failed { step, detail };
         // the offer stays: it works once the app is in Applications
         emit(app, failed, false);
         return;
@@ -285,17 +287,31 @@ pub fn notes_url(version: &str) -> String {
     )
 }
 
-/// `Some(reason)` when the running app cannot be replaced: a development
-/// build, the read-only disk image, or a copy macOS runs from a random
-/// read-only folder because it was never moved (App Translocation).
-fn cannot_replace_app() -> Option<String> {
+/// Why the running app cannot be replaced, if it cannot: a development
+/// build; on macOS the read-only disk image, or a copy macOS runs from a
+/// random read-only folder because it was never moved (App Translocation);
+/// on Linux a binary that did not come in one of the release's packages,
+/// whose kind the updater reads to install the same one (AppImage, deb, rpm).
+fn cannot_replace_app() -> Option<(UpdateStep, String)> {
     if cfg!(debug_assertions) {
-        return Some("development build".into());
+        return Some((UpdateStep::Package, "development build".into()));
     }
-    let exe = std::env::current_exe().ok()?;
-    let path = exe.to_string_lossy();
-    (path.starts_with("/Volumes/") || path.contains("/AppTranslocation/"))
-        .then(|| format!("running from {}", exe.display()))
+    #[cfg(target_os = "linux")]
+    if tauri::utils::platform::bundle_type().is_none() {
+        return Some((UpdateStep::Package, "not installed from a package".into()));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let exe = std::env::current_exe().ok()?;
+        let path = exe.to_string_lossy();
+        if path.starts_with("/Volumes/") || path.contains("/AppTranslocation/") {
+            return Some((
+                UpdateStep::Location,
+                format!("running from {}", exe.display()),
+            ));
+        }
+    }
+    None
 }
 
 #[cfg(test)]

@@ -27,9 +27,10 @@ body:
     validations:
       required: true
   - type: input
-    id: macos
+    id: system
     attributes:
-      label: macOS version
-      placeholder: "macOS 26.1"
+      label: System
+      description: The macOS version, or the Linux distribution, its version, and how Furozip was installed (AppImage, .deb, .rpm, from source).
+      placeholder: "macOS 26.1 / Ubuntu 24.04 ARM64, .deb"
     validations:
       required: true

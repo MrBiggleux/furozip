@@ -1,6 +1,6 @@
 [package]
 name = "furozip"
-description = "Furozip, a desktop archive explorer for macOS"
+description = "Furozip, a desktop archive explorer for macOS and Linux"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -35,6 +35,10 @@ ts-rs = "12.0"
 # the dialog plugin's own panel library: it can pick files and folders at once
 [target.'cfg(target_os = "macos")'.dependencies]
 rfd = { version = "0.18", default-features = false }
+
+# one window: an archive opened from the file manager goes to the running app
+[target.'cfg(target_os = "linux")'.dependencies]
+tauri-plugin-single-instance = "2"
 
 [lints]
 workspace = true

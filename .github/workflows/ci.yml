@@ -1,5 +1,6 @@
-# Checks every push to main and every pull request; builds an unsigned app
-# for macOS that can be downloaded from the run's « Artifacts » to try a change.
+# Checks every push to main and every pull request; builds unsigned packages
+# for macOS and Linux (x86-64 and ARM64) that can be downloaded from the run's
+# « Artifacts » to try a change.
 #
 # Needs no secret, so it also runs for pull requests from forks. The signed,
 # notarized build is release.yml's job, on a `v*` tag only.
@@ -135,5 +136,75 @@ jobs:
         with:
           name: Furozip-macos-aarch64-unsigned
           path: ${{ env.DMG }}
+          if-no-files-found: error
+          retention-days: 14
+
+  linux:
+    name: Linux build (${{ matrix.name }}, unsigned)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: x86-64
+            runner: ubuntu-22.04
+            arch: x86_64
+          - name: ARM64
+            runner: ubuntu-22.04-arm
+            arch: aarch64
+    # the oldest supported Ubuntu: packages built on it run on newer glibc too
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      BUNDLE: target/release/bundle
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # WebKitGTK and friends; patchelf, file and xdg-utils for the AppImage
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev libssl-dev \
+            patchelf file xdg-utils
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Rust
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Fetch and verify 7zz
+        run: scripts/fetch-7zz.sh
+
+      - name: Install
+        run: npm ci
+
+      # the engine tests against the 7zz that ships, on the architecture it ships for
+      - name: Rust tests
+        run: cargo test --workspace --locked
+
+      # no updater signatures here: they need the release's private key
+      - name: Build
+        run: npx tauri build --ci --bundles appimage,deb,rpm
+
+      - name: Collect the packages
+        run: |
+          mkdir "$RUNNER_TEMP/packages"
+          cp "$BUNDLE"/appimage/*.AppImage "$BUNDLE"/deb/*.deb "$BUNDLE"/rpm/*.rpm \
+            "$RUNNER_TEMP/packages/"
+          ls -l "$RUNNER_TEMP/packages"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Furozip-linux-${{ matrix.arch }}-unsigned
+          path: ${{ runner.temp }}/packages
           if-no-files-found: error
           retention-days: 14

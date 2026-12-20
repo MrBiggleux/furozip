@@ -1,8 +1,9 @@
 # Manual checks
 
 Automated tests cover what can be scripted (`cargo test --workspace`). This list
-holds what needs a person, a real Mac or another machine. It grows with each
-development step; every acceptance criterion ends up either here or in a test.
+holds what needs a person, a real Mac, a Linux desktop or another machine. It
+grows with each development step; every acceptance criterion ends up either here
+or in a test.
 
 ## Step 1: engine validation (macOS, Apple Silicon)
 
@@ -472,6 +473,35 @@ build, the list may need a refresh:
 - [ ] System language in English, then French: the service names follow.
 - [ ] Réglages Système › Clavier › Raccourcis clavier › Services › Fichiers et dossiers:
       the three Furozip services are listed and checked.
+
+## Step 14: Linux packages (x86-64 and ARM64)
+
+On a fresh Ubuntu 22.04 or 24.04 (a virtual machine is fine; an ARM64 one, or a
+Raspberry Pi 5 with a 64-bit system, for the ARM64 packages), with the files of
+a draft release or of a CI run's « Artifacts ».
+
+- [ ] `sudo apt install ./Furozip_<version>_amd64.deb`: it pulls WebKitGTK in.
+      Furozip appears in the applications, with its icon. `which 7zz` finds
+      nothing (or the distribution's own), `/usr/bin/furozip-7zz` exists.
+- [ ] With the distribution's `7zip` package installed too: both install side by side.
+- [ ] Files: right-click a `.zip`, a `.7z` and a `.tar.gz` › « Ouvrir avec une autre
+      application »: Furozip is listed. Open one: it shows its contents.
+- [ ] With Furozip open, double-click another archive in Files: the same window
+      opens it, no second window.
+- [ ] Steps 4 to 7 in short: browse, preview, extract a selection, extract with a
+      password, create a 7z with a password; accented names intact.
+- [ ] Light and dark themes follow the system (GNOME › Apparence).
+- [ ] Quit: `~/.cache` and `/tmp` hold nothing of Furozip's.
+- [ ] Fedora 40 or later: `sudo dnf install ./Furozip-<version>-1.x86_64.rpm`, then the
+      first three checks.
+- [ ] AppImage: `chmod +x Furozip_<version>_amd64.AppImage` and run it, on a system
+      without the `.deb`. It opens archives given on the command line.
+- [ ] Updates (once a later version is published): the AppImage offers it,
+      downloads, restarts as the new version, in place. The `.deb` offers it, asks
+      for the password (pkexec), restarts as the new version. A copy run with
+      `cargo run` or from `target/release` says it cannot update itself.
+- [ ] Same checks with the ARM64 packages (`_arm64.deb`, `_aarch64.AppImage`,
+      `.aarch64.rpm`).
 
 ## Acceptance criteria (V1)
 
