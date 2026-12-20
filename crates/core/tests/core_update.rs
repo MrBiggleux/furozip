@@ -445,7 +445,9 @@ async fn a_cancelled_addition_leaves_the_archive_as_it_was() {
 #[tokio::test]
 async fn encrypted_archives_stay_encrypted() {
     let sb = Sandbox::new();
-    let secret = "correct horse";
+    // made up for this run: a test fixture, not a secret worth writing down
+    let secret = format!("test {}", std::process::id());
+    let secret = secret.as_str();
     let password = Password::new(secret.into()).unwrap();
     for format in ["zip", "7z"] {
         let path = base(&sb, format, Some(secret));
