@@ -92,6 +92,12 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
     }
 }
 
+/// Whether two names are the same once both are in NFC: macOS may hand out
+/// « é » decomposed where an archive stores it composed.
+pub fn same(a: &str, b: &str) -> bool {
+    a == b || a.nfc().eq(b.nfc())
+}
+
 /// What only macOS uses, and other systems show as clutter: the Finder's
 /// `.DS_Store`, the AppleDouble `._name` files that carry a file's extended
 /// attributes on disks without them (FAT, exFAT, SMB), and the `__MACOSX`

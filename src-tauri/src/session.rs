@@ -47,6 +47,12 @@ pub enum ArchiveEvent {
     Opened {
         session: SessionId,
         summary: ArchiveSummary,
+        /// The folder to show first: the root, or after files were added,
+        /// the folder they went into.
+        dir: NodeId,
+        /// The same archive, read again after files were added: no
+        /// unwrapping animation this time.
+        refreshed: bool,
     },
     /// The names are hidden behind a password.
     Locked {
@@ -352,6 +358,71 @@ impl Sessions {
         })
     }
 
+    /// The open archive and its password, to add files into its folder `dir`;
+    /// `None` if the session was replaced or is not open.
+    pub fn addition(&self, session: SessionId, dir: NodeId) -> Option<Target<NodeId>> {
+        let inner = self.lock();
+        let current = inner.current.as_ref().filter(|c| c.id == session)?;
+        Some(Target {
+            archive: current.archive.clone()?,
+            what: dir,
+            password: current.password.clone(),
+        })
+    }
+
+    /// The folder holding the current archive, whatever its state.
+    pub fn folder(&self) -> Option<PathBuf> {
+        let inner = self.lock();
+        inner.current.as_ref()?.path.parent().map(PathBuf::from)
+    }
+
+    /// The current session, if its archive is open and can take files.
+    pub fn updatable(&self) -> Option<SessionId> {
+        let inner = self.lock();
+        let current = inner.current.as_ref()?;
+        current
+            .archive
+            .as_ref()
+            .filter(|a| furozip_core::update::updatable(a))
+            .map(|_| current.id)
+    }
+
+    /// The archive, read again after files were added to it, replaces the
+    /// one of `session` under a new session id: every view, row and preview of
+    /// the old tree is stale. The password and the Finder's request stay.
+    /// `dir`: the folder to show, as listed. `None`: the session was replaced
+    /// meanwhile, and the new archive is dropped.
+    pub fn refreshed(
+        &self,
+        session: SessionId,
+        archive: Archive,
+        dir: &[u8],
+    ) -> Option<ArchiveEvent> {
+        let mut inner = self.lock();
+        inner.next += 1;
+        let id = inner.next;
+        let current = inner.current.as_mut().filter(|c| c.id == session)?;
+        current.cancel.cancel();
+        let tree = &archive.tree;
+        let dir = tree
+            .ids()
+            .find(|&n| tree.node(n).kind == EntryKind::Dir && tree.raw_path(n) == dir)
+            .unwrap_or(NodeId::ROOT);
+        let event = ArchiveEvent::Opened {
+            session: id,
+            summary: archive.summary(),
+            dir,
+            refreshed: true,
+        };
+        current.id = id;
+        current.cancel = CancellationToken::new();
+        current.archive = Some(Arc::new(archive));
+        current.view = None;
+        current.preview = None;
+        current.last = event.clone();
+        Some(event)
+    }
+
     /// The file at `index` of a view, for opening it; `None` for a folder or
     /// a link, or if the view was replaced.
     pub fn file(&self, session: SessionId, view: ViewId, index: u32) -> Option<Target<NodeId>> {
@@ -482,6 +553,8 @@ pub fn open_then<R: Runtime>(app: &AppHandle<R>, path: PathBuf, then: Option<Aft
                     ArchiveEvent::Opened {
                         session: id,
                         summary,
+                        dir: NodeId::ROOT,
+                        refreshed: false,
                     },
                 )
             }

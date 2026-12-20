@@ -8,13 +8,15 @@ use ts_rs::TS;
 use furozip_core::AppError;
 use furozip_core::archive::Archive;
 use furozip_core::extract::{self, ConflictChoice, Resolution, Selection};
+use furozip_core::listing::EntryKind;
 use furozip_core::secret::Password;
 use furozip_core::tree::{Folder, NodeId, Row, Sort};
+use furozip_finder::drag::{self, Dropped, Promise};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::create::{CreateOptions, OfferId};
-use crate::jobs::{self, CreateJob, ExtractTarget, JobEvent, JobId, JobKind};
+use crate::jobs::{self, AddJob, CreateJob, ExtractTarget, JobEvent, JobId, JobKind};
 use crate::prefs::{Layout, Preferences};
 use crate::session::{AfterOpen, ArchiveEvent, Inspection, SessionId, Target, ViewId, ViewInfo};
 use crate::state::AppState;
@@ -161,6 +163,8 @@ pub async fn unlock<R: Runtime>(
                 let event = ArchiveEvent::Opened {
                     session,
                     summary: archive.summary(),
+                    dir: NodeId::ROOT,
+                    refreshed: false,
                 };
                 if state
                     .sessions
@@ -222,7 +226,67 @@ pub async fn extract<R: Runtime>(
         target,
         destination,
         shown,
+        |_| {},
     ))
+}
+
+/// Drag the rows of a view out of the window (macOS): they are promised to
+/// the Finder, or any app that takes files, and extracted where they are
+/// dropped, in a job reported on `events`. `false`: no drag started (rows
+/// gone, another job running, not macOS). `PasswordRequired`: as for
+/// `extract`; once unlocked, the rows are dragged again.
+#[tauri::command]
+pub fn drag_out<R: Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    session: SessionId,
+    view: ViewId,
+    ranges: Vec<(u32, u32)>,
+    events: Channel<JobEvent>,
+) -> Result<bool, AppError> {
+    let state = app.state::<AppState>();
+    if state.jobs.busy() {
+        return Ok(false);
+    }
+    let Some(target) = state
+        .sessions
+        .selection(session, &ExtractTarget::Selection { view, ranges })
+    else {
+        return Ok(false);
+    };
+    // asked now: once dropped, there is no one left to ask
+    if target.password.is_none() && extract::needs_password(&target.archive, &target.what) {
+        return Err(AppError::PasswordRequired);
+    }
+    let tree = &target.archive.tree;
+    let promises = extract::landing(tree, &target.what)
+        .into_iter()
+        .map(|id| {
+            let node = tree.node(id);
+            Promise {
+                name: node.name.to_string(),
+                folder: node.kind == EntryKind::Dir,
+            }
+        })
+        .collect();
+    let handle = app.clone();
+    Ok(drag::drag_out(&window, promises, move |dropped| {
+        let Dropped { folder, done } = dropped;
+        let shown = folder
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| folder.to_string_lossy().into_owned());
+        // another job running: `done` is dropped unfinished, the drop fails
+        jobs::start(
+            &handle,
+            JobKind::Drop,
+            events,
+            target,
+            folder,
+            shown,
+            move |written| done.finish(written),
+        );
+    }))
 }
 
 /// Open the file at `index` of a view in its default app, from a read-only
@@ -277,6 +341,7 @@ pub fn open_entry<R: Runtime>(
         target,
         destination,
         shown,
+        |_| {},
     ))
 }
 
@@ -353,6 +418,56 @@ pub fn create_archive<R: Runtime>(
     let started = jobs::start_create(&app, events, work);
     if started {
         state.creations.take(offer);
+    }
+    Ok(started)
+}
+
+/// Offer an empty archive to the creation form (`create-request`).
+#[tauri::command]
+pub fn offer_empty_archive<R: Runtime>(app: AppHandle<R>) {
+    crate::create::offer_empty(&app);
+}
+
+/// The panel to choose files to add to the open archive; they come back as
+/// an `add-request` event.
+#[tauri::command]
+pub fn pick_additions<R: Runtime>(app: AppHandle<R>) {
+    crate::add::pick(&app);
+}
+
+/// Add the offered files into the folder `dir` of the archive, reporting on
+/// `events`; the archive is then shown again, in that folder, under a new
+/// session. `false`: the offer or the session was replaced, or another job
+/// runs. `PasswordRequired`: call `unlock`, then try again: the offer stays.
+/// Refused before anything starts (a format that takes no files, a source
+/// gone): the error.
+#[tauri::command]
+pub fn add_files<R: Runtime>(
+    app: AppHandle<R>,
+    session: SessionId,
+    dir: NodeId,
+    offer: OfferId,
+    events: Channel<JobEvent>,
+) -> Result<bool, AppError> {
+    let state = app.state::<AppState>();
+    if state.jobs.busy() {
+        return Ok(false);
+    }
+    let Some(sources) = state.additions.get(offer, session) else {
+        return Ok(false);
+    };
+    let Some(target) = state.sessions.addition(session, dir) else {
+        return Ok(false);
+    };
+    let work = AddJob {
+        session,
+        target,
+        sources,
+    };
+    furozip_core::update::check(&work.request())?;
+    let started = jobs::start_add(&app, events, work);
+    if started {
+        state.additions.take(offer);
     }
     Ok(started)
 }

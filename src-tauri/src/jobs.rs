@@ -1,5 +1,5 @@
 //! Long jobs: extracting, opening an entry in its default app, creating an
-//! archive.
+//! archive, adding files to the open one.
 //!
 //! One job at a time. Each one reports to the UI through its own
 //! `Channel<JobEvent>`: progress, conflicts to answer, then how it ended. The UI
@@ -12,22 +12,23 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use furozip_core::AppError;
-use furozip_core::archive::Archive;
+use furozip_core::archive::{Archive, Opened};
 use furozip_core::create;
-use furozip_core::engine::{CancellationToken, Progress};
+use furozip_core::engine::{CancellationToken, Engine, Progress};
 use furozip_core::extract::{self, Conflict, Reporter, Request, Resolution, Selection};
 use furozip_core::secret::Password;
 use furozip_core::tree::{MacFiles, NodeId};
+use furozip_core::update;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::oneshot;
 use ts_rs::TS;
 
 use crate::create::CreateOptions;
 use crate::locales;
-use crate::session::{Target, ViewId};
+use crate::session::{SessionId, Target, ViewId};
 use crate::state::AppState;
 
 pub type JobId = u64;
@@ -94,6 +95,9 @@ pub enum ExtractTarget {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JobKind {
     Extract,
+    /// Extract what was dragged out of the window, where it was dropped. The
+    /// Finder shows the result itself: nothing to reveal.
+    Drop,
     /// Extract one file into the private folder, read-only, and open it.
     Open,
 }
@@ -324,7 +328,8 @@ fn folder_name(archive: &str) -> String {
 }
 
 /// Starts a job in the background. `false`: another one runs, nothing started.
-/// The job holds the password only while it runs.
+/// The job holds the password only while it runs. `then` learns, once the job
+/// ends, whether it succeeded.
 pub fn start<R: Runtime>(
     app: &AppHandle<R>,
     kind: JobKind,
@@ -332,6 +337,7 @@ pub fn start<R: Runtime>(
     target: Target<Selection>,
     destination: PathBuf,
     shown: String,
+    then: impl FnOnce(bool) + Send + 'static,
 ) -> bool {
     let Target {
         archive,
@@ -379,6 +385,7 @@ pub fn start<R: Runtime>(
             (JobKind::Open, Ok(done)) => open_read_only(&done.top_level).map(|()| done),
             (_, result) => result,
         };
+        let succeeded = result.is_ok();
         let (event, reveal) = match result {
             Ok(done) => (
                 JobEvent::Done {
@@ -396,6 +403,7 @@ pub fn start<R: Runtime>(
             destination.display()
         );
         state.jobs.end(job, reveal);
+        then(succeeded);
         let _ = events.send(event);
     });
     true
@@ -462,7 +470,14 @@ pub fn start_create<R: Runtime>(
             }
             Err(e) => Err(AppError::io("private folder", e)),
         };
+        let empty = work.sources.is_empty();
         drop(work);
+        // an empty archive is made to be filled: it opens at once
+        if let Ok(created) = &result
+            && empty
+        {
+            crate::session::open(&app, created.path.clone());
+        }
         let (event, finished) = match result {
             Ok(created) => (
                 JobEvent::Created {
@@ -480,6 +495,117 @@ pub fn start_create<R: Runtime>(
         let _ = events.send(event);
     });
     true
+}
+
+/// What `start_add` adds, and where.
+pub struct AddJob {
+    /// The session the archive was opened in: refreshed once the files are in.
+    pub session: SessionId,
+    pub target: Target<NodeId>,
+    pub sources: Vec<PathBuf>,
+}
+
+impl AddJob {
+    pub fn request(&self) -> update::Request<'_> {
+        update::Request {
+            archive: &self.target.archive,
+            sources: &self.sources,
+            into: self.target.what,
+            password: self.target.password.as_deref(),
+            exclude_mac: true,
+        }
+    }
+
+    /// The folder they go into, by name: the archive's for its root.
+    fn shown(&self) -> String {
+        let archive = &self.target.archive;
+        match self.target.what {
+            NodeId::ROOT => archive.name.clone(),
+            dir => archive.tree.node(dir).name.to_string(),
+        }
+    }
+}
+
+/// Starts adding files to the open archive. `false`: another job runs. Once
+/// they are in, the archive is read again and shown in the same folder,
+/// before `Done` is sent.
+pub fn start_add<R: Runtime>(app: &AppHandle<R>, events: Channel<JobEvent>, work: AddJob) -> bool {
+    let state = app.state::<AppState>();
+    let Some((job, cancel)) = state.jobs.begin() else {
+        return false;
+    };
+    let _ = events.send(JobEvent::Started {
+        job,
+        destination: work.shown(),
+    });
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        let mut reporter = ChannelReporter {
+            app: app.clone(),
+            job,
+            events: events.clone(),
+            cancel: cancel.clone(),
+        };
+        let result = match state.engine() {
+            Ok(engine) => {
+                let added = update::add(
+                    &engine,
+                    &work.request(),
+                    &state.journal,
+                    &mut reporter,
+                    &cancel,
+                )
+                .await;
+                match added {
+                    Ok(added) if added.added > 0 => {
+                        refresh(&app, &engine, &work).await;
+                        Ok(added)
+                    }
+                    other => other,
+                }
+            }
+            Err(e) => Err(AppError::io("private folder", e)),
+        };
+        drop(work);
+        let event = match result {
+            Ok(added) => JobEvent::Done {
+                written: added.added,
+                skipped: added.skipped,
+            },
+            Err(AppError::Cancelled) => JobEvent::Cancelled,
+            Err(error) => JobEvent::Failed { error },
+        };
+        #[cfg(debug_assertions)]
+        eprintln!("[furozip] job {job} add: {event:?}");
+        state.jobs.end(job, None);
+        let _ = events.send(event);
+    });
+    true
+}
+
+/// Reads the archive again and shows it in the folder the files went into.
+/// Should that fail, it is opened anew, as from the Finder.
+async fn refresh<R: Runtime>(app: &AppHandle<R>, engine: &Engine, work: &AddJob) {
+    let archive = &work.target.archive;
+    let password = work.target.password.as_deref();
+    let dir = match work.target.what {
+        NodeId::ROOT => Vec::new(),
+        dir => archive.tree.raw_path(dir),
+    };
+    let sessions = &app.state::<AppState>().sessions;
+    match Archive::open(engine, &archive.path, password, None).await {
+        Ok(Opened::Open(fresh)) => {
+            if let Some(event) = sessions.refreshed(work.session, *fresh, &dir) {
+                let _ = app.emit("archive", &event);
+            }
+        }
+        _ => {
+            if sessions.updatable() == Some(work.session) {
+                crate::session::open(app, archive.path.clone());
+            }
+        }
+    }
 }
 
 /// The copy is the user's to look at, not to edit: changes would be lost

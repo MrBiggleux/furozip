@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JobEvent } from "../ipc/bindings/JobEvent";
-import { initialJobState, isBusy, type JobState, jobReducer } from "./jobMachine";
+import { initialJobState, isBusy, type JobState, jobReducer, type ReadRequest } from "./jobMachine";
 
 const event = (run: number, e: JobEvent) => ({ type: "event", run, event: e }) as const;
 const conflict = {
@@ -8,6 +8,7 @@ const conflict = {
   folder: "Photos",
   existing: { kind: "file", size: 5, modified: 1 },
   incoming: { kind: "file", size: 6, modified: 2 },
+  replacesFolders: false,
 } as const;
 
 function play(...actions: Parameters<typeof jobReducer>[1][]): JobState {
@@ -118,6 +119,44 @@ describe("jobReducer", () => {
     it("ignores a late request for an older run", () => {
       const s = play({ type: "start", run: 1, kind: "extract" }, { type: "start", run: 2, kind: "open" });
       expect(jobReducer(s, { type: "needsPassword", run: 1, request })).toBe(s);
+    });
+  });
+
+  describe("a drag", () => {
+    it("is a job once dropped, with the Finder's folder as destination", () => {
+      const s = play(
+        { type: "start", run: 4, kind: "drag" },
+        { type: "event", run: 4, event: { kind: "started", job: 9, destination: "Bureau" } },
+        { type: "event", run: 4, event: { kind: "done", written: 3, skipped: 0 } },
+      );
+      expect(s).toMatchObject({ status: "done", kind: "drag", destination: "Bureau", written: 3 });
+    });
+
+    it("needs dragging again once the password is known", () => {
+      const request: ReadRequest = { kind: "drag", session: 3, view: 2, ranges: [[0, 2]] };
+      let s = play({ type: "start", run: 5, kind: "drag" }, { type: "needsPassword", run: 5, request });
+      expect(jobReducer(s, { type: "unlocked" })).toBe(s); // only once Rust has checked it
+      s = jobReducer(s, { type: "checkPassword" });
+      expect(jobReducer(s, { type: "unlocked" })).toEqual({ status: "idle", run: 5 });
+    });
+  });
+
+  describe("an addition", () => {
+    it("keeps its offer while the password is asked, to start again with it", () => {
+      const request: ReadRequest = { kind: "add", session: 3, dir: 7, offer: 2 };
+      const s = play({ type: "start", run: 6, kind: "add" }, { type: "needsPassword", run: 6, request });
+      expect(s).toMatchObject({ status: "password", kind: "add", request });
+    });
+
+    it("names the folder the files went into, with what was skipped", () => {
+      const s = play(
+        { type: "start", run: 7, kind: "add" },
+        { type: "event", run: 7, event: { kind: "started", job: 11, destination: "Photos" } },
+        { type: "event", run: 7, event: { kind: "conflict", conflict: { ...conflict, replacesFolders: true } } },
+        { type: "answered" },
+        { type: "event", run: 7, event: { kind: "done", written: 2, skipped: 1 } },
+      );
+      expect(s).toEqual({ status: "done", run: 7, kind: "add", job: 11, destination: "Photos", written: 2, skipped: 1 });
     });
   });
 });

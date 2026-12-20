@@ -219,6 +219,35 @@ conditions of step 5 below.
 - **Warnings are failures.** A source that vanished or cannot be read makes 7zz exit 1
   with an incomplete archive. Furozip names those files (`<path> : errno=N : …` lines,
   shown by name only) and keeps nothing.
+- **Empty archives.** ZIP, 7z and TAR can be created with no source: 7zz writes a valid
+  empty archive (22, 32 and 1024 bytes) from an empty list file. A compressed tarball
+  cannot: nothing could ever be added to it.
+
+## Decisions for step 8 (adding)
+
+- **Which archives.** ZIP, 7z and TAR, opened directly (not a tarball traversed through a
+  pipe): 7zz rewrites the others whole or cannot write them at all.
+- **Into a folder.** 7zz adds each source at the root under its last component. Building
+  the target path out of symlinks does not work: with `-snl`, 7zz fails on a symlinked
+  intermediate folder (errno 22). So the items are added at the root, run from their own parent folder (`cwd`), then moved with `rn`,
+  which renames a whole prefix component by component (`a` leaves `ab` alone) in all
+  three formats and keeps links. Old and new names come in pairs from a list file
+  (`rn -spd @pairs`), so names starting with a dash or holding `*` are safe.
+- **Root collisions.** A root item named like an incoming one steps aside first
+  (`rn` to `.furozip-aside-<pid>-<n>`) and comes back in the same final `rn` that moves
+  the new items: each item is renamed once by the first matching pair, never chained.
+- **Conflicts.** Asked item by item, as in the Finder: Replace (a folder too, whole,
+  with `d`, which deletes a folder and everything below, listed or implied), Keep both
+  (`name 2`, `name 3`… as when extracting) or Skip. Closing the dialog cancels all.
+- **Never half updated.** The archive is copied into a staging folder next to it (a
+  clone on APFS), only the copy is changed (`d`, `rn`, `a`, `rn`), and it then replaces
+  the archive with `rename(2)`. A failure or a cancellation leaves the archive as it was.
+- **Encryption.** When the archive has encrypted entries, the password is needed and the
+  new items are encrypted with it: ZIP `-mem=AES256`, 7z `-mhe=on` when names are hidden.
+  A 7z whose names are hidden asks for the password twice (to read it, then to rewrite
+  it), so the stdin line is written twice; a run that asks once ignores the second line.
+- **Same switches as creation.** `-snl -ssp -spd -scsUTF-8`, `-mcu=on` for ZIP, and the
+  same Finder-file exclusions.
 
 ## Open points and alternatives
 

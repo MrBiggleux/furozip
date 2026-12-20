@@ -3,8 +3,10 @@
 //! `create-request` event. The UI fills in the form and names the offer back
 //! in `create_archive`.
 //!
-//! Also the window's drop zones: one regular file can be opened or
-//! compressed, anything else only compressed.
+//! An offer may hold nothing: the form then creates an empty archive.
+//!
+//! Also the window's drop zones: one regular file can be opened, anything
+//! can be compressed, and added to the open archive when it takes files.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -36,6 +38,7 @@ pub struct SourceItem {
 #[serde(rename_all = "camelCase")]
 pub struct CreateOffer {
     pub offer: OfferId,
+    /// None: an empty archive, to add files to later.
     pub items: Vec<SourceItem>,
     /// The archive's name without its extension.
     pub suggested: String,
@@ -61,6 +64,8 @@ pub struct CreateOptions {
 #[serde(rename_all = "camelCase")]
 pub enum DropZone {
     Open,
+    /// Into the folder the open archive shows.
+    Add,
     Compress,
 }
 
@@ -70,8 +75,10 @@ pub enum DropZone {
 #[serde(rename_all = "camelCase")]
 pub struct DragHover {
     pub active: bool,
-    /// One regular file: the window shows both zones.
+    /// One regular file: the window shows an « Open » zone.
     pub can_open: bool,
+    /// An archive that takes files is open, and no job runs: an « Add » zone.
+    pub can_add: bool,
     pub zone: DropZone,
 }
 
@@ -79,8 +86,22 @@ impl DragHover {
     const NONE: DragHover = DragHover {
         active: false,
         can_open: false,
+        can_add: false,
         zone: DropZone::Compress,
     };
+
+    /// The zones side by side, left to right.
+    fn zones(can_open: bool, can_add: bool) -> Vec<DropZone> {
+        let mut zones = Vec::with_capacity(3);
+        if can_open {
+            zones.push(DropZone::Open);
+        }
+        if can_add {
+            zones.push(DropZone::Add);
+        }
+        zones.push(DropZone::Compress);
+        zones
+    }
 }
 
 pub struct Offer {
@@ -164,6 +185,26 @@ pub fn offer<R: Runtime>(app: &AppHandle<R>, mut sources: Vec<PathBuf>) {
     let Some(folder) = sources.first().and_then(|p| p.parent()).map(Path::to_owned) else {
         return;
     };
+    let suggested = create::suggested_name(&sources);
+    send(app, sources, folder, suggested);
+}
+
+/// Offer an empty archive, saved next to the open one, else on the Desktop.
+pub fn offer_empty<R: Runtime>(app: &AppHandle<R>) {
+    let state = app.state::<AppState>();
+    let Some(folder) = state
+        .sessions
+        .folder()
+        .or_else(|| app.path().desktop_dir().ok())
+        .or_else(|| app.path().home_dir().ok())
+    else {
+        return;
+    };
+    let name = locales::find(state.language()).text("native.emptyArchive");
+    send(app, Vec::new(), folder, name.to_owned());
+}
+
+fn send<R: Runtime>(app: &AppHandle<R>, sources: Vec<PathBuf>, folder: PathBuf, suggested: String) {
     let event = CreateOffer {
         offer: 0,
         items: sources
@@ -173,7 +214,7 @@ pub fn offer<R: Runtime>(app: &AppHandle<R>, mut sources: Vec<PathBuf>) {
                 kind: kind(p),
             })
             .collect(),
-        suggested: create::suggested_name(&sources),
+        suggested,
         folder: shown(&folder),
     };
     let state = app.state::<AppState>();
@@ -184,11 +225,22 @@ pub fn offer<R: Runtime>(app: &AppHandle<R>, mut sources: Vec<PathBuf>) {
 /// The panel to choose what to compress: files and folders at once on macOS.
 pub fn pick_sources<R: Runtime>(app: &AppHandle<R>) {
     let locale = locales::find(app.state::<AppState>().language());
-    let title = locale.text("native.compress");
     let handle = app.clone();
+    pick_paths(app, locale.text("native.compress"), move |sources| {
+        offer(&handle, sources)
+    });
+}
+
+/// A panel to choose files and folders (files only on Linux). `deliver` is
+/// called on another thread, and not when the panel is cancelled.
+pub fn pick_paths<R: Runtime>(
+    app: &AppHandle<R>,
+    title: &'static str,
+    deliver: impl FnOnce(Vec<PathBuf>) + Send + 'static,
+) {
     let deliver = move |sources: Vec<PathBuf>| {
         if !sources.is_empty() {
-            offer(&handle, sources);
+            deliver(sources);
         }
     };
 
@@ -258,14 +310,14 @@ pub fn on_drag<R: Runtime>(window: &Window<R>, event: &tauri::DragDropEvent) {
     use tauri::DragDropEvent;
     let app = window.app_handle();
     let state = app.state::<AppState>();
-    let zone_at = |can_open: bool, position: &PhysicalPosition<f64>| {
-        let width = window.inner_size().map(|s| s.width).unwrap_or(0);
-        if can_open && position.x < f64::from(width) / 2.0 {
-            DropZone::Open
-        } else {
-            DropZone::Compress
-        }
+    let zone_at = |can_open: bool, can_add: bool, position: &PhysicalPosition<f64>| {
+        let zones = DragHover::zones(can_open, can_add);
+        let width = window.inner_size().map(|s| s.width).unwrap_or(0).max(1);
+        let index = (position.x.max(0.0) * zones.len() as f64 / f64::from(width)) as usize;
+        zones[index.min(zones.len() - 1)]
     };
+    // decided when the drag comes in: a job that ends meanwhile adds no zone
+    let can_add = || !state.jobs.busy() && state.sessions.updatable().is_some();
     let show = |hover: DragHover| {
         let mut inner = state.creations.lock();
         let changed = match inner.drag.as_mut() {
@@ -284,33 +336,37 @@ pub fn on_drag<R: Runtime>(window: &Window<R>, event: &tauri::DragDropEvent) {
     match event {
         DragDropEvent::Enter { paths, position } => {
             let can_open = matches!(paths.as_slice(), [one] if one.is_file());
+            let can_add = can_add();
             let hover = DragHover {
                 active: true,
                 can_open,
-                zone: zone_at(can_open, position),
+                can_add,
+                zone: zone_at(can_open, can_add, position),
             };
             state.creations.lock().drag = Some(hover);
             let _ = app.emit("drag-hover", hover);
         }
         DragDropEvent::Over { position } => {
-            let can_open = state
-                .creations
-                .lock()
-                .drag
-                .as_ref()
-                .is_some_and(|last| last.can_open);
+            let Some(last) = state.creations.lock().drag else {
+                return;
+            };
             show(DragHover {
-                active: true,
-                can_open,
-                zone: zone_at(can_open, position),
+                zone: zone_at(last.can_open, last.can_add, position),
+                ..last
             });
         }
         DragDropEvent::Drop { paths, position } => {
-            state.creations.lock().drag = None;
+            let last = state.creations.lock().drag.take();
             let _ = app.emit("drag-hover", DragHover::NONE);
             let can_open = matches!(paths.as_slice(), [one] if one.is_file());
-            match zone_at(can_open, position) {
+            let can_add = last.is_some_and(|l| l.can_add) && can_add();
+            match zone_at(can_open, can_add, position) {
                 DropZone::Open => crate::session::open(app, paths[0].clone()),
+                DropZone::Add => {
+                    if let Some(session) = state.sessions.updatable() {
+                        crate::add::offer(app, session, paths.clone());
+                    }
+                }
                 DropZone::Compress => offer(app, paths.clone()),
             }
         }

@@ -12,6 +12,7 @@ const summary: ArchiveSummary = {
   totalSize: 10,
   rootCount: 1,
   unsafeEntries: [],
+  updatable: true,
 };
 
 describe("archiveReducer", () => {
@@ -19,8 +20,15 @@ describe("archiveReducer", () => {
     let state: ArchiveState = initialArchiveState;
     state = archiveReducer(state, { kind: "opening", session: 1, name: "a.zip" });
     expect(state).toEqual({ status: "analyzing", session: 1, name: "a.zip" });
-    state = archiveReducer(state, { kind: "opened", session: 1, summary });
-    expect(state).toEqual({ status: "open", session: 1, summary });
+    state = archiveReducer(state, { kind: "opened", session: 1, summary, dir: 0, refreshed: false });
+    expect(state).toEqual({ status: "open", session: 1, summary, dir: 0, refreshed: false });
+  });
+
+  it("shows a refreshed archive in the folder files were added to", () => {
+    const open = archiveReducer(initialArchiveState, { kind: "opened", session: 3, summary, dir: 0, refreshed: false });
+    const added = { ...summary, entries: 4 };
+    const state = archiveReducer(open, { kind: "opened", session: 4, summary: added, dir: 7, refreshed: true });
+    expect(state).toEqual({ status: "open", session: 4, summary: added, dir: 7, refreshed: true });
   });
 
   it("ignores a late answer about a replaced archive", () => {
@@ -36,7 +44,7 @@ describe("archiveReducer", () => {
   });
 
   it("does not go back to analyzing when the start-up query answers late", () => {
-    let state = archiveReducer(initialArchiveState, { kind: "opened", session: 4, summary });
+    let state = archiveReducer(initialArchiveState, { kind: "opened", session: 4, summary, dir: 0, refreshed: false });
     state = archiveReducer(state, { kind: "opening", session: 4, name: "a.zip" });
     expect(state.status).toBe("open");
   });
@@ -52,8 +60,8 @@ describe("archiveReducer", () => {
       expect(state).toEqual({ status: "locked", session: 5, name: "x.7z", error: wrong });
       state = archiveReducer(state, { kind: "unlock", session: 5 });
       expect(state.status).toBe("unlocking");
-      state = archiveReducer(state, { kind: "opened", session: 5, summary });
-      expect(state).toEqual({ status: "open", session: 5, summary });
+      state = archiveReducer(state, { kind: "opened", session: 5, summary, dir: 0, refreshed: false });
+      expect(state).toEqual({ status: "open", session: 5, summary, dir: 0, refreshed: false });
     });
 
     it("keeps the error when the start-up query repeats `locked`", () => {
@@ -71,7 +79,7 @@ describe("archiveReducer", () => {
     });
 
     it("only unlocks a locked archive, and drops a cancelled attempt", () => {
-      const open = archiveReducer(initialArchiveState, { kind: "opened", session: 7, summary });
+      const open = archiveReducer(initialArchiveState, { kind: "opened", session: 7, summary, dir: 0, refreshed: false });
       expect(archiveReducer(open, { kind: "unlock", session: 7 })).toBe(open);
       const unlocking = archiveReducer(locked, { kind: "unlock", session: 5 });
       expect(archiveReducer(unlocking, { kind: "unlockFailed", session: 5, error: { kind: "cancelled" } })).toBe(

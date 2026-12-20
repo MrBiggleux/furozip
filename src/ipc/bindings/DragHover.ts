@@ -6,6 +6,10 @@ import type { DropZone } from "./DropZone";
  */
 export type DragHover = { active: boolean, 
 /**
- * One regular file: the window shows both zones.
+ * One regular file: the window shows an « Open » zone.
  */
-canOpen: boolean, zone: DropZone, };
+canOpen: boolean, 
+/**
+ * An archive that takes files is open, and no job runs: an « Add » zone.
+ */
+canAdd: boolean, zone: DropZone, };

@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::engine::{CancellationToken, Engine, Progress, RunOptions, Status};
+use crate::engine::{CancellationToken, Engine, ListFile, Progress, RunOptions, Status};
 use crate::error::{AppError, Result};
 use crate::secret::Password;
 use crate::staging::{Journal, Staging};
@@ -54,6 +54,12 @@ impl Format {
     /// ZIP and 7z encrypt (AES-256); TAR has no encryption at all.
     pub fn encrypts(self) -> bool {
         matches!(self, Format::Zip | Format::SevenZip)
+    }
+
+    /// ZIP, 7z and TAR can take more files later ([`crate::update`]); a
+    /// compressed tarball would have to be rewritten whole.
+    pub fn updatable(self) -> bool {
+        matches!(self, Format::Zip | Format::SevenZip | Format::Tar)
     }
 
     /// The compressor wrapped around a tarball, as 7zz names it.
@@ -143,7 +149,8 @@ pub fn check(request: &Request) -> Result<()> {
             return Err(AppError::InvalidPassword);
         }
     }
-    if request.sources.is_empty() {
+    // empty: a new archive to fill later, so one that can take files
+    if request.sources.is_empty() && !request.format.updatable() {
         return Err(AppError::io("sources", "nothing to archive"));
     }
     let mut names = std::collections::HashSet::new();
@@ -190,17 +197,10 @@ pub async fn create(
         exclude.push(own);
         common.push(exclude);
     }
-    // `-spd` takes `-xr!._*` literally: the AppleDouble files are named one
-    // by one instead, in a list file that lives until 7zz is done
+    // kept until 7zz is done
     let mut apple_double = None;
     if request.exclude_mac {
-        common.extend(["-xr!.DS_Store", "-xr!__MACOSX"].map(OsString::from));
-        let names = apple_double_names(request.sources, cancel)?;
-        if !names.is_empty() {
-            let file = engine.list_file(names.iter().map(|n| n.as_bytes()))?;
-            common.push(file.exclude_recursive_arg());
-            apple_double = Some(file);
-        }
+        apple_double = mac_exclusions(engine, request.sources, cancel, &mut common)?;
     }
 
     // names only: the UI never sees a path
@@ -300,6 +300,25 @@ pub async fn create(
     Ok(Created { path, size })
 }
 
+/// Adds the switches that leave out what only macOS uses. `-spd` takes
+/// `-xr!._*` literally: the AppleDouble files are named one by one instead, in
+/// the list file returned, which must live until 7zz is done.
+pub(crate) fn mac_exclusions(
+    engine: &Engine,
+    sources: &[PathBuf],
+    cancel: &CancellationToken,
+    args: &mut Vec<OsString>,
+) -> Result<Option<ListFile>> {
+    args.extend(["-xr!.DS_Store", "-xr!__MACOSX"].map(OsString::from));
+    let names = apple_double_names(sources, cancel)?;
+    if names.is_empty() {
+        return Ok(None);
+    }
+    let file = engine.list_file(names.iter().map(|n| n.as_bytes()))?;
+    args.push(file.exclude_recursive_arg());
+    Ok(Some(file))
+}
+
 /// The distinct `._name` files found under the sources, links not followed.
 fn apple_double_names(
     sources: &[PathBuf],
@@ -381,7 +400,7 @@ fn place(out: &Path, folder: &Path, name: &str, format: Format) -> io::Result<Pa
     unreachable!("a free name exists")
 }
 
-fn display_name(path: &Path) -> String {
+pub(crate) fn display_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.to_string_lossy().into_owned())
@@ -389,7 +408,7 @@ fn display_name(path: &Path) -> String {
 
 /// The files 7zz could not read, from its scan warnings
 /// (`/path/file : errno=13 : Permission denied`): names only.
-fn unreadable(stderr: &str, upstream: &str) -> Vec<String> {
+pub(crate) fn unreadable(stderr: &str, upstream: &str) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for line in stderr.lines().chain(upstream.lines()) {
         if let Some((path, _)) = line.trim().split_once(" : errno=") {

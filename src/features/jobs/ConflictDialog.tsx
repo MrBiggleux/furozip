@@ -21,7 +21,11 @@ export function ConflictDialog({ conflict, onAnswer, onStop }: Props) {
   const allId = useId();
   const dialog = useModal();
   const [applyToAll, setApplyToAll] = useState(false);
-  const folderKept = conflict.existing.kind === "dir";
+  // adding to an archive replaces a folder whole, as the Finder does;
+  // extracting never replaces a folder on disk
+  const adding = conflict.replacesFolders;
+  const folder = conflict.existing.kind === "dir";
+  const folderKept = folder && !adding;
 
   const answer = (choice: ConflictChoice) => onAnswer(choice, applyToAll);
   const onCancel = (e: SyntheticEvent) => {
@@ -32,12 +36,13 @@ export function ConflictDialog({ conflict, onAnswer, onStop }: Props) {
   return (
     <dialog ref={dialog} className="conflict" aria-labelledby={titleId} onCancel={onCancel}>
       <h1 id={titleId}>{t("conflict.title", { name: conflict.name, folder: conflict.folder })}</h1>
-      <p>{t("conflict.body")}</p>
+      <p>{t(adding ? "conflict.add.body" : "conflict.body")}</p>
       <dl className="conflict-items">
-        <Item label={t("conflict.existing")} item={conflict.existing} />
-        <Item label={t("conflict.incoming")} item={conflict.incoming} />
+        <Item label={t(adding ? "conflict.add.existing" : "conflict.existing")} item={conflict.existing} />
+        <Item label={t(adding ? "conflict.add.incoming" : "conflict.incoming")} item={conflict.incoming} />
       </dl>
       {folderKept && <p className="conflict-note">{t("conflict.folderKept")}</p>}
+      {folder && adding && <p className="conflict-note">{t("conflict.folderReplaced")}</p>}
       <label className="conflict-all" htmlFor={allId}>
         <input id={allId} type="checkbox" checked={applyToAll} onChange={(e) => setApplyToAll(e.target.checked)} />
         {t("conflict.applyToAll")}

@@ -42,12 +42,16 @@ export function JobPanel({ jobs }: { jobs: Jobs }) {
           ? t("job.opening", { name: state.destination })
           : state.kind === "create"
             ? t("job.creating", { name: state.destination })
-            : t("job.extracting", { folder: state.destination });
+            : state.kind === "add"
+              ? t("job.adding", { folder: state.destination })
+              : t("job.extracting", { folder: state.destination });
       return (
         // opening a small file is instant: the card only shows if it takes a while
         <section className={`job${state.kind === "open" ? " job-delayed" : ""}`} aria-label={title}>
           <div className="job-head">
-            {state.kind === "create" && <Furoshiki mode="wrapped" size={14} breathe className="job-fz" />}
+            {(state.kind === "create" || state.kind === "add") && (
+              <Furoshiki mode="wrapped" size={14} breathe className="job-fz" />
+            )}
             <strong className="job-title">{title}</strong>
             <button type="button" className="secondary" onClick={jobs.cancel}>
               {t("job.cancel")}
@@ -68,12 +72,17 @@ export function JobPanel({ jobs }: { jobs: Jobs }) {
         <section className="job job-end" role="status">
           <CheckIcon className="job-icon job-ok" />
           <p className="job-summary">
-            {format.plural("job.done", state.written)}
+            {state.kind === "add"
+              ? format.plural("job.added", state.written, { folder: state.destination })
+              : format.plural("job.done", state.written)}
             {state.skipped > 0 && ` · ${format.plural("job.skipped", state.skipped)}`}
           </p>
-          <button type="button" className="secondary" onClick={jobs.reveal}>
-            {t("job.reveal")}
-          </button>
+          {/* dropped in a Finder window, or added to the archive shown: already on screen */}
+          {state.kind !== "drag" && state.kind !== "add" && (
+            <button type="button" className="secondary" onClick={jobs.reveal}>
+              {t("job.reveal")}
+            </button>
+          )}
           <button type="button" onClick={dismiss}>
             {t("job.close")}
           </button>
@@ -108,7 +117,9 @@ export function JobPanel({ jobs }: { jobs: Jobs }) {
                 ? t("job.openFailed", { name: state.destination ?? "" })
                 : state.kind === "create"
                   ? t("job.createFailed")
-                  : t("job.failed")}
+                  : state.kind === "add"
+                    ? t("job.addFailed")
+                    : t("job.failed")}
             </strong>
             <p>{errorMessage(t, state.error, format.size)}</p>
           </div>
@@ -120,7 +131,15 @@ export function JobPanel({ jobs }: { jobs: Jobs }) {
     case "cancelled":
       return (
         <section className="job job-end" role="status">
-          <p className="job-summary">{t(state.kind === "create" ? "job.createCancelled" : "job.cancelled")}</p>
+          <p className="job-summary">
+            {t(
+              state.kind === "create"
+                ? "job.createCancelled"
+                : state.kind === "add"
+                  ? "job.addCancelled"
+                  : "job.cancelled",
+            )}
+          </p>
           <button type="button" onClick={dismiss}>
             {t("job.close")}
           </button>

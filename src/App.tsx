@@ -29,7 +29,7 @@ import { type Jobs, useJobs } from "./state/useJobs";
 import { useUpdate } from "./state/useUpdate";
 
 /** Outside Tauri (plain `npm run dev` in a browser): follow the browser. */
-const noDrag: DragHover = { active: false, canOpen: false, zone: "compress" };
+const noDrag: DragHover = { active: false, canOpen: false, canAdd: false, zone: "compress" };
 
 const browserPreferences: Preferences = {
   appearance: "system",
@@ -73,14 +73,16 @@ function Shell({ preferences }: { preferences: Preferences }) {
     if (action === "about") setAboutOpen(true);
   });
   const archive = useArchive();
-  // Each newly opened archive unfolds once. Adjusted during render, as React
-  // recommends for state that follows a prop: no effect, no extra frame.
+  // Each newly opened archive unfolds once; not when it is read again after
+  // files were added to it. Adjusted during render, as React recommends for
+  // state that follows a prop: no effect, no extra frame.
   const opened = archive.state.status === "open" ? archive.state.session : null;
+  const refreshed = archive.state.status === "open" && archive.state.refreshed;
   const [shown, setShown] = useState<number | null>(null);
   const [unwrapping, setUnwrapping] = useState(false);
   if (opened !== shown) {
     setShown(opened);
-    setUnwrapping(opened !== null);
+    setUnwrapping(opened !== null && !refreshed);
   }
   // jobs outlive the archive view: an extraction goes on if another archive is opened
   const jobs = useJobs();
@@ -157,7 +159,14 @@ function ArchiveView({ archive, jobs, layout }: { archive: ArchiveHandle; jobs: 
       );
     case "open":
       return (
-        <Browser key={state.session} session={state.session} summary={state.summary} jobs={jobs} layout={layout} />
+        <Browser
+          key={state.session}
+          session={state.session}
+          summary={state.summary}
+          startDir={state.dir}
+          jobs={jobs}
+          layout={layout}
+        />
       );
     default: {
       const unhandled: never = state;
