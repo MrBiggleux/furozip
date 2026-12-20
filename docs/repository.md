@@ -8,12 +8,22 @@ where a private one spends its monthly minutes, macOS ones ten times as fast.
 
 ## Before making it public
 
-Checked on 2026-12-19:
+Checked on 2026-12-20, on every branch and tag:
 
 - [x] The history holds no secret: no certificate, key or `.env` was ever
-      committed; the Apple and updater keys live in GitHub secrets only.
-- [x] Commits are authored with the `users.noreply.github.com` address: no
-      personal e-mail is exposed.
+      committed (file names and contents searched for private keys, tokens and
+      passwords); the Apple and updater keys live in GitHub secrets only.
+- [x] Commits are authored with `noreply` addresses only (yours,
+      `users.noreply.github.com`, Claude's and GitHub's): no personal e-mail is
+      exposed.
+- [x] The logs of past Actions runs become public too: in the two release runs
+      (`v0.1.0-rc.1`, `v0.1.0`) every secret is masked (`***`); what remains
+      in clear is notarization submission ids and runner paths.
+- [x] No personal path or host name in the files (`/Users/Shared` only), no large
+      binary in the history (the biggest blob is the 200 KB icon).
+- [x] The branch `claude/ecstatic-brahmagupta-m8a56y` was squash-merged into
+      `main` by pull request 1 (same tree): it can be deleted, nothing in it is
+      new.
 - [x] `LICENSE` (GPL-3.0-or-later) and `THIRD_PARTY_LICENSES/7-Zip` are in
       place: 7-Zip's LGPL and unRAR terms allow redistribution of `7zz`, which
       runs as a separate program, with its licence.
@@ -31,6 +41,11 @@ gh repo edit --visibility public --accept-visibility-change-consequences
 
 Stars, watchers and forks start from zero; existing releases, issues and
 Actions history stay.
+
+Runs refused while the repository was private (« recent account payments have
+failed or your spending limit needs to be increased ») do not restart by
+themselves: open the run in the Actions tab › « Re-run all jobs », or push to
+the branch.
 
 ## Right after
 
