@@ -102,6 +102,13 @@ impl DragHover {
         zones.push(DropZone::Compress);
         zones
     }
+
+    /// The zone at `x`, in a window `width` wide: both in the same unit.
+    fn zone_at(can_open: bool, can_add: bool, x: f64, width: f64) -> DropZone {
+        let zones = Self::zones(can_open, can_add);
+        let index = (x.max(0.0) * zones.len() as f64 / width.max(1.0)) as usize;
+        zones[index.min(zones.len() - 1)]
+    }
 }
 
 pub struct Offer {
@@ -310,11 +317,16 @@ pub fn on_drag<R: Runtime>(window: &Window<R>, event: &tauri::DragDropEvent) {
     use tauri::DragDropEvent;
     let app = window.app_handle();
     let state = app.state::<AppState>();
+    // Tauri calls the position physical, but wry gives it in logical points
+    // (AppKit's and GTK's): it is compared with the logical width. On a Retina
+    // screen the physical one is twice as large, and shifts every zone.
     let zone_at = |can_open: bool, can_add: bool, position: &PhysicalPosition<f64>| {
-        let zones = DragHover::zones(can_open, can_add);
-        let width = window.inner_size().map(|s| s.width).unwrap_or(0).max(1);
-        let index = (position.x.max(0.0) * zones.len() as f64 / f64::from(width)) as usize;
-        zones[index.min(zones.len() - 1)]
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let width = window
+            .inner_size()
+            .map(|s| s.to_logical::<f64>(scale).width)
+            .unwrap_or(0.0);
+        DragHover::zone_at(can_open, can_add, position.x, width)
     };
     // decided when the drag comes in: a job that ends meanwhile adds no zone
     let can_add = || !state.jobs.busy() && state.sessions.updatable().is_some();
@@ -375,5 +387,28 @@ pub fn on_drag<R: Runtime>(window: &Window<R>, event: &tauri::DragDropEvent) {
             let _ = app.emit("drag-hover", DragHover::NONE);
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DragHover, DropZone};
+
+    #[test]
+    fn zones_share_the_width_of_the_window() {
+        let at = |x| DragHover::zone_at(true, true, x, 900.0);
+        assert_eq!(at(10.0), DropZone::Open);
+        assert_eq!(at(299.0), DropZone::Open);
+        assert_eq!(at(301.0), DropZone::Add);
+        assert_eq!(at(599.0), DropZone::Add);
+        assert_eq!(at(601.0), DropZone::Compress);
+        // on the edges, or a point outside
+        assert_eq!(at(900.0), DropZone::Compress);
+        assert_eq!(at(-3.0), DropZone::Open);
+        assert_eq!(DragHover::zone_at(false, true, 440.0, 900.0), DropZone::Add);
+        assert_eq!(
+            DragHover::zone_at(false, false, 10.0, 900.0),
+            DropZone::Compress
+        );
     }
 }
