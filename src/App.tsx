@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AboutDialog } from "./components/AboutDialog";
 import { DropOverlay } from "./components/DropOverlay";
 import { Unwrapping } from "./components/Furoshiki";
+import { NextCard } from "./components/NextCard";
 import { StatePanel } from "./components/StatePanel";
 import { Welcome } from "./components/Welcome";
 import { Browser } from "./features/browser/Browser";
@@ -24,6 +25,7 @@ import {
   useRustEvent,
 } from "./ipc";
 import { errorMessage } from "./ipc/errors";
+import { nextOf } from "./state/archiveMachine";
 import { type ArchiveHandle, useArchive } from "./state/useArchive";
 import { type Jobs, useJobs } from "./state/useJobs";
 import { useUpdate } from "./state/useUpdate";
@@ -84,6 +86,7 @@ function Shell({ preferences }: { preferences: Preferences }) {
     setShown(opened);
     setUnwrapping(opened !== null && !refreshed);
   }
+  const next = nextOf(archive.state);
   // jobs outlive the archive view: an extraction goes on if another archive is opened
   const jobs = useJobs();
   // waits while a job card is shown, then takes its place: one card at a time
@@ -98,8 +101,11 @@ function Shell({ preferences }: { preferences: Preferences }) {
     <main className="app">
       <ArchiveView archive={archive} jobs={jobs} layout={preferences.layout} />
       {unwrapping && <Unwrapping onDone={() => setUnwrapping(false)} />}
-      <JobPanel jobs={jobs} />
-      {jobs.state.status === "idle" && <UpdateCard update={update} busy={jobs.busy} />}
+      <div className="cards">
+        {next && <NextCard key={`${next.session} ${next.status}`} next={next} onDismiss={archive.dismissNext} />}
+        <JobPanel jobs={jobs} />
+        {jobs.state.status === "idle" && <UpdateCard update={update} busy={jobs.busy} />}
+      </div>
       {jobs.state.status === "conflict" && (
         <ConflictDialog conflict={jobs.state.conflict} onAnswer={jobs.answer} onStop={jobs.cancel} />
       )}

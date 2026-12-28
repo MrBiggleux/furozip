@@ -7,7 +7,12 @@ import type { NodeId } from "./NodeId";
  * Sent as the `archive` event, and kept to answer `archive_state` (a window
  * that loads after a double-click in the Finder missed the event).
  */
-export type ArchiveEvent = { "kind": "opening", session: number, name: string, } | { "kind": "opened", session: number, summary: ArchiveSummary, 
+export type ArchiveEvent = { "kind": "opening", session: number, name: string, 
+/**
+ * Another archive is open, or asks for its password: it stays on
+ * screen until this one is read.
+ */
+keepsOpen: boolean, } | { "kind": "opened", session: number, summary: ArchiveSummary, 
 /**
  * The folder to show first: the root, or after files were added,
  * the folder they went into.

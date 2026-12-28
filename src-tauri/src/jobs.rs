@@ -602,6 +602,7 @@ async fn refresh<R: Runtime>(app: &AppHandle<R>, engine: &Engine, work: &AddJob)
         }
         _ => {
             if sessions.updatable() == Some(work.session) {
+                sessions.forget(work.session);
                 crate::session::open(app, archive.path.clone());
             }
         }

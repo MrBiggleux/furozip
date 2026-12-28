@@ -1,5 +1,8 @@
 //! The open archive. One at a time: opening another one replaces it (and
-//! cancels its analysis if it is still running).
+//! cancels its analysis if it is still running). An archive on screen stays
+//! until the other one is known to be readable: a wrong file, dropped by
+//! mistake, costs neither the folder shown nor the selection, nor a password
+//! being typed.
 //!
 //! The UI never sees a disk path. It gets a [`SessionId`] and the file name, then
 //! asks for *views* (one folder, sorted, maybe filtered) and pages of rows.
@@ -43,6 +46,9 @@ pub enum ArchiveEvent {
     Opening {
         session: SessionId,
         name: String,
+        /// Another archive is open, or asks for its password: it stays on
+        /// screen until this one is read.
+        keeps_open: bool,
     },
     Opened {
         session: SessionId,
@@ -55,15 +61,24 @@ pub enum ArchiveEvent {
         refreshed: bool,
     },
     /// The names are hidden behind a password.
-    Locked {
-        session: SessionId,
-        name: String,
-    },
+    Locked { session: SessionId, name: String },
+    /// Any archive already open is still there, under its own session.
     Failed {
         session: SessionId,
         name: String,
         error: AppError,
     },
+}
+
+impl ArchiveEvent {
+    fn set_session(&mut self, id: SessionId) {
+        match self {
+            Self::Opening { session, .. }
+            | Self::Opened { session, .. }
+            | Self::Locked { session, .. }
+            | Self::Failed { session, .. } => *session = id,
+        }
+    }
 }
 
 /// What to do once the archive is open, when it was opened for that from the
@@ -163,6 +178,8 @@ pub struct Sessions {
 struct Inner {
     next: u64,
     current: Option<Current>,
+    /// Being analysed while `current` (open or locked) stays on screen.
+    opening: Option<Current>,
 }
 
 impl Sessions {
@@ -170,7 +187,8 @@ impl Sessions {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// A new session replaces the current one.
+    /// A new session replaces the current one: at once, or when an archive is
+    /// open or locked, once this one is read ([`Self::finish`]).
     fn begin(
         &self,
         name: String,
@@ -178,14 +196,25 @@ impl Sessions {
         then: Option<AfterOpen>,
     ) -> (SessionId, CancellationToken, ArchiveEvent) {
         let mut inner = self.lock();
-        if let Some(previous) = inner.current.take() {
+        if let Some(previous) = inner.opening.take() {
+            previous.cancel.cancel();
+        }
+        let keep = inner
+            .current
+            .as_ref()
+            .is_some_and(|c| c.archive.is_some() || matches!(c.last, ArchiveEvent::Locked { .. }));
+        if !keep && let Some(previous) = inner.current.take() {
             previous.cancel.cancel();
         }
         inner.next += 1;
         let id = inner.next;
         let cancel = CancellationToken::new();
-        let event = ArchiveEvent::Opening { session: id, name };
-        inner.current = Some(Current {
+        let event = ArchiveEvent::Opening {
+            session: id,
+            name,
+            keeps_open: keep,
+        };
+        let session = Current {
             id,
             path,
             cancel: cancel.clone(),
@@ -195,21 +224,48 @@ impl Sessions {
             preview: None,
             last: event.clone(),
             then,
-        });
+        };
+        if keep {
+            inner.opening = Some(session);
+        } else {
+            inner.current = Some(session);
+        }
         (id, cancel, event)
     }
 
-    /// Store the result if the session is still the current one.
-    fn finish(&self, id: SessionId, archive: Option<Archive>, event: ArchiveEvent) -> bool {
+    /// Store the result, unless yet another archive was opened meanwhile.
+    /// Returns the event to send, `None` when there is nothing to say. An
+    /// archive that failed to open leaves the one on screen in place.
+    fn finish(
+        &self,
+        id: SessionId,
+        archive: Option<Archive>,
+        mut event: ArchiveEvent,
+    ) -> Option<ArchiveEvent> {
         let mut inner = self.lock();
-        match inner.current.as_mut() {
-            Some(current) if current.id == id => {
-                current.archive = archive.map(Arc::new);
-                current.last = event;
-                true
+        if let Some(mut session) = inner.opening.take_if(|o| o.id == id) {
+            if matches!(event, ArchiveEvent::Failed { .. }) {
+                return Some(event);
             }
-            _ => false,
+            if let Some(previous) = inner.current.take() {
+                previous.cancel.cancel();
+                // read again meanwhile (files were added), under a later id:
+                // the UI ignores ids that go back
+                if previous.id > id {
+                    inner.next += 1;
+                    session.id = inner.next;
+                    event.set_session(session.id);
+                }
+            }
+            session.archive = archive.map(Arc::new);
+            session.last = event.clone();
+            inner.current = Some(session);
+            return Some(event);
         }
+        let current = inner.current.as_mut().filter(|c| c.id == id)?;
+        current.archive = archive.map(Arc::new);
+        current.last = event.clone();
+        Some(event)
     }
 
     /// The session `unlock` may work on; `None` if it was replaced, or is
@@ -248,9 +304,20 @@ impl Sessions {
         true
     }
 
+    /// The archive of `session` can no longer be shown: opening it again
+    /// must not keep it on screen.
+    pub fn forget(&self, session: SessionId) {
+        let mut inner = self.lock();
+        if let Some(gone) = inner.current.take_if(|c| c.id == session) {
+            gone.cancel.cancel();
+        }
+    }
+
     /// At quit: drop the archive and wipe its password.
     pub fn close(&self) {
-        self.lock().current = None;
+        let mut inner = self.lock();
+        inner.current = None;
+        inner.opening = None;
     }
 
     /// What the Finder asked for when it opened this session; asked once.
@@ -578,7 +645,7 @@ pub fn open_then<R: Runtime>(app: &AppHandle<R>, path: PathBuf, then: Option<Aft
                 started.elapsed()
             );
         }
-        if state.sessions.finish(id, archive, event.clone()) {
+        if let Some(event) = state.sessions.finish(id, archive, event) {
             let _ = app.emit("archive", &event);
         }
     });
@@ -587,6 +654,9 @@ pub fn open_then<R: Runtime>(app: &AppHandle<R>, path: PathBuf, then: Option<Aft
 #[cfg(test)]
 mod tests {
     use super::*;
+    use furozip_core::archive::{Access, Encryption};
+    use furozip_core::listing::{ArchiveInfo, Listing};
+    use furozip_core::tree::Tree;
 
     #[test]
     fn a_new_session_cancels_and_replaces_the_previous_one() {
@@ -600,12 +670,13 @@ mod tests {
             session: first,
             name: "a.zip".into(),
         };
-        assert!(!sessions.finish(first, None, late));
+        assert!(sessions.finish(first, None, late).is_none());
         assert_eq!(
             sessions.last_event(),
             Some(ArchiveEvent::Opening {
                 session: second,
-                name: "b.zip".into()
+                name: "b.zip".into(),
+                keeps_open: false,
             })
         );
         assert!(
@@ -620,6 +691,112 @@ mod tests {
         assert!(!sessions.unlocked(first, password, None));
     }
 
+    fn archive(name: &str) -> Archive {
+        let listing = Listing {
+            info: ArchiveInfo::default(),
+            entries: Vec::new(),
+        };
+        Archive {
+            path: PathBuf::from("/").join(name),
+            name: name.into(),
+            format: "zip".into(),
+            access: Access::Direct,
+            tree: Tree::build(&listing, name),
+            names_hidden: false,
+            content_encrypted: false,
+            encryption: Encryption::None,
+            unsafe_entries: Vec::new(),
+            warning: None,
+        }
+    }
+
+    fn opened(session: SessionId, archive: &Archive) -> ArchiveEvent {
+        ArchiveEvent::Opened {
+            session,
+            summary: archive.summary(),
+            dir: NodeId::ROOT,
+            refreshed: false,
+        }
+    }
+
+    fn failed(session: SessionId) -> ArchiveEvent {
+        ArchiveEvent::Failed {
+            session,
+            name: "note.txt".into(),
+            error: AppError::Unsupported,
+        }
+    }
+
+    fn open_one(sessions: &Sessions) -> SessionId {
+        let (id, _, _) = sessions.begin("a.zip".into(), "/a.zip".into(), None);
+        let a = archive("a.zip");
+        let event = opened(id, &a);
+        assert!(sessions.finish(id, Some(a), event).is_some());
+        id
+    }
+
+    #[test]
+    fn a_file_that_does_not_open_leaves_the_open_archive_alone() {
+        let sessions = Sessions::default();
+        let first = open_one(&sessions);
+        let before = sessions.last_event();
+        let (wrong, _, opening) = sessions.begin("note.txt".into(), "/note.txt".into(), None);
+        assert!(matches!(
+            opening,
+            ArchiveEvent::Opening {
+                keeps_open: true,
+                ..
+            }
+        ));
+        // still usable while the other file is read
+        assert_eq!(sessions.updatable(), Some(first));
+        assert_eq!(
+            sessions.finish(wrong, None, failed(wrong)),
+            Some(failed(wrong))
+        );
+        assert_eq!(sessions.updatable(), Some(first));
+        assert_eq!(sessions.last_event(), before);
+    }
+
+    #[test]
+    fn a_file_that_does_not_open_leaves_the_password_form_alone() {
+        let sessions = Sessions::default();
+        let (first, _, _) = sessions.begin("a.7z".into(), "/a.7z".into(), None);
+        let locked = ArchiveEvent::Locked {
+            session: first,
+            name: "a.7z".into(),
+        };
+        sessions.finish(first, None, locked);
+        let (wrong, _, _) = sessions.begin("note.txt".into(), "/note.txt".into(), None);
+        assert!(sessions.finish(wrong, None, failed(wrong)).is_some());
+        assert!(sessions.unlocking(first).is_some());
+    }
+
+    #[test]
+    fn a_file_that_opens_replaces_the_open_archive() {
+        let sessions = Sessions::default();
+        let first = open_one(&sessions);
+        // the first one is replaced in turn before it is read
+        let (dropped, cancelled, _) = sessions.begin("b.zip".into(), "/b.zip".into(), None);
+        let (second, _, _) = sessions.begin("c.zip".into(), "/c.zip".into(), None);
+        assert!(cancelled.is_cancelled());
+        assert!(sessions.finish(dropped, None, failed(dropped)).is_none());
+        // files were added to the archive on screen meanwhile: a later id
+        let refreshed = sessions.refreshed(first, archive("a.zip"), b"").unwrap();
+        let ArchiveEvent::Opened { session: later, .. } = refreshed else {
+            panic!("not opened");
+        };
+        assert!(later > second);
+        let c = archive("c.zip");
+        let event = opened(second, &c);
+        let Some(ArchiveEvent::Opened { session, .. }) = sessions.finish(second, Some(c), event)
+        else {
+            panic!("not opened");
+        };
+        assert!(session > later, "ids only go up");
+        assert_eq!(sessions.updatable(), Some(session));
+    }
+
     #[test]
     fn a_locked_session_can_be_unlocked_once_listed_as_locked() {
         let sessions = Sessions::default();
@@ -629,7 +806,7 @@ mod tests {
             session: id,
             name: "x.7z".into(),
         };
-        assert!(sessions.finish(id, None, locked));
+        assert!(sessions.finish(id, None, locked).is_some());
         let unlocking = sessions.unlocking(id).unwrap();
         assert_eq!(unlocking.path, PathBuf::from("/x.7z"));
         assert!(unlocking.archive.is_none());
