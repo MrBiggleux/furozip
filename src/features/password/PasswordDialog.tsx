@@ -1,6 +1,6 @@
 import { type SyntheticEvent, useId } from "react";
 import { LockIcon } from "../../components/Icons";
-import { useT } from "../../i18n";
+import { type MessageKey, useT } from "../../i18n";
 import type { AppError } from "../../ipc";
 import type { JobKind } from "../../state/jobMachine";
 import { PasswordForm } from "./PasswordForm";
@@ -13,6 +13,14 @@ interface Props {
   onSubmit: (password: string) => void;
   onCancel: () => void;
 }
+
+/** Why the password is needed; any other kind changes the archive. */
+const BODIES: Partial<Record<JobKind, MessageKey>> = {
+  open: "password.bodyOpen",
+  extract: "password.bodyExtract",
+  drag: "password.bodyExtract",
+  copy: "password.bodyExtract",
+};
 
 /**
  * Asked at the first extraction (or opening) of encrypted content, once:
@@ -34,7 +42,7 @@ export function PasswordDialog({ kind, checking, error, onSubmit, onCancel }: Pr
         <LockIcon />
       </div>
       <h1 id={titleId}>{t("password.title")}</h1>
-      <p>{t(kind === "open" ? "password.bodyOpen" : "password.bodyExtract")}</p>
+      <p>{t(BODIES[kind] ?? "password.bodyEdit")}</p>
       <PasswordForm
         error={error}
         busy={checking}

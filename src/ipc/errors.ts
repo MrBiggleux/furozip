@@ -14,6 +14,16 @@ export function errorMessage(t: Translate, error: AppError, size: (bytes: number
       return t("error.unreadable");
     case "archiveMissing":
       return t("error.archiveMissing", { name: error.name });
+    case "archiveChanged":
+      return t("error.archiveChanged", { name: error.name });
+    case "nameTaken":
+      return t("error.nameTaken", { name: error.name });
+    case "invalidName":
+      return t("error.invalidName");
+    case "intoItself":
+      return t("error.intoItself", { name: error.name });
+    case "nothingToPaste":
+      return t("error.nothingToPaste");
     case "unsupported":
       return t("error.unsupported");
     case "notEnoughSpace":

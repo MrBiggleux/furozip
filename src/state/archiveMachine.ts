@@ -24,9 +24,18 @@ export type ArchiveState =
   | { status: "unlocking"; session: number; name: string; next: NextArchive | null }
   /**
    * `dir`: the folder to show first. `refreshed`: the same archive, read
-   * again after files were added to it.
+   * again after a change; `origin` is then still the session it was first
+   * opened in: the screen is keyed by it, and stays in place.
    */
-  | { status: "open"; session: number; summary: ArchiveSummary; dir: number; refreshed: boolean; next: NextArchive | null }
+  | {
+      status: "open";
+      session: number;
+      origin: number;
+      summary: ArchiveSummary;
+      dir: number;
+      refreshed: boolean;
+      next: NextArchive | null;
+    }
   | { status: "failed"; session: number; name: string; error: AppError };
 
 /**
@@ -80,6 +89,7 @@ export function archiveReducer(state: ArchiveState, action: ArchiveAction): Arch
       return {
         status: "open",
         session: action.session,
+        origin: action.refreshed && state.status === "open" ? state.origin : action.session,
         summary: action.summary,
         dir: action.dir,
         refreshed: action.refreshed,

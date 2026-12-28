@@ -2,5 +2,7 @@
 
 /**
  * Menu commands the UI handles, sent as the `menu` event.
+ * All but `About` are ignored when no archive is open. A context menu sends
+ * the same ones as `context-menu`: they are then about what was clicked.
  */
-export type MenuAction = "about" | "extractAll" | "extractSelection";
+export type MenuAction = "about" | "extractAll" | "extractSelection" | "open" | "copy" | "cut" | "paste" | "rename" | "delete" | "newFolder" | "addFiles";

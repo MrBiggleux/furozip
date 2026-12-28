@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { navigate, type Place } from "./navigation";
+import { entryCommand, navigate, type Place } from "./navigation";
 
 const none = { cmd: false, shift: false };
 const shift = { cmd: false, shift: true };
@@ -55,5 +55,25 @@ describe("tiles", () => {
 
   it("stay put on the first line", () => {
     expect(navigate("ArrowUp", none, { ...tiles, active: 2 })).toEqual({ type: "move", to: 2, extend: false });
+  });
+});
+
+describe("commands on entries", () => {
+  const press = (key: string, mods: Partial<Record<"metaKey" | "ctrlKey" | "shiftKey" | "altKey", boolean>> = {}) =>
+    entryCommand({ key, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false, ...mods });
+
+  it("need ⌘ (or Ctrl), but for F2 and Delete", () => {
+    expect(press("c", { metaKey: true })).toBe("copy");
+    expect(press("x", { ctrlKey: true })).toBe("cut");
+    expect(press("v", { metaKey: true })).toBe("paste");
+    expect(press("v")).toBeNull();
+    expect(press("F2")).toBe("rename");
+    expect(press("Delete")).toBe("delete");
+  });
+
+  it("leave a plain Backspace, and other shortcuts, alone", () => {
+    expect(press("Backspace")).toBeNull();
+    expect(press("Backspace", { metaKey: true })).toBe("delete");
+    expect(press("c", { metaKey: true, shiftKey: true })).toBeNull();
   });
 });

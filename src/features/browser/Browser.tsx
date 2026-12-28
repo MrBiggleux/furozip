@@ -16,9 +16,13 @@ import {
   type ArchiveSummary,
   commands,
   type ExtractTarget,
+  type Folder,
   inTauri,
+  type Items,
   type Layout,
+  type MenuAction,
   type NodeId,
+  type Row,
   type Sort,
   useRustEvent,
   type ViewMode,
@@ -26,14 +30,18 @@ import {
 import type { Jobs } from "../../state/useJobs";
 import { Inspector } from "../inspector/Inspector";
 import { FolderTree } from "../sidebar/FolderTree";
+import { ROOT } from "../sidebar/treeRows";
 import { Breadcrumb } from "./Breadcrumb";
+import { folderMenu, rowMenu, shownMenu } from "./contextMenus";
+import { DeleteDialog } from "./DeleteDialog";
 import { FolderPane } from "./FolderPane";
+import { NameDialog } from "./NameDialog";
+import type { Naming } from "./NameField";
 import { SearchField } from "./SearchField";
 import { emptySelection, selectionReducer, toRanges } from "./selection";
 import { Splitter } from "./Splitter";
 import { TilePane } from "./TilePane";
 import { useView } from "./useView";
-
 
 /** The same bounds as Rust's `Layout::clamped`, and its defaults. */
 const SIDEBAR = { min: 160, max: 420, initial: 220 };
@@ -48,16 +56,27 @@ export function formatLabel(format: string, name: string): string {
 interface Props {
   session: number;
   summary: ArchiveSummary;
-  /** The folder shown first: the root, or where files were just added. */
+  /** The folder shown first: the root, or the one on screen before the archive was read again. */
   startDir: NodeId;
   jobs: Jobs;
   /** Panels shown and their widths, from the preferences Rust keeps. */
   layout: Layout;
 }
 
+/** What a command is about: the rows selected, the folder shown, or one of the sidebar. */
+type Subject = { kind: "rows" } | { kind: "shown" } | { kind: "folder"; folder: Folder };
+
+type Asking =
+  | { kind: "delete"; items: Items; name: string | null; count: number }
+  | { kind: "newFolder"; dir: NodeId; folder: string }
+  | { kind: "rename"; node: NodeId; name: string };
+
+const NOTHING: ReadonlySet<NodeId> = new Set();
+
 /**
  * An open archive: toolbar, then the folder tree, the list and the inspector
- * side by side. Keyed by session in App.
+ * side by side. Keyed in App by the archive's first session: when a change
+ * makes Rust read it again, `session` changes and everything stays in place.
  */
 export function Browser({ session, summary, startDir, jobs, layout }: Props) {
   const t = useT();
@@ -69,14 +88,28 @@ export function Browser({ session, summary, startDir, jobs, layout }: Props) {
   const view = useView(session, dir, sort, query, layout.macFiles);
   const searchField = useRef<HTMLInputElement>(null);
 
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const [naming, setNaming] = useState<(Naming & { view: number }) | null>(null);
+  const [cut, setCut] = useState<{ session: number; nodes: ReadonlySet<NodeId> } | null>(null);
+  // Read again: ids are new, so the folder is the one Rust found back, and
+  // what was asked about the old ones is dropped.
+  const [knownSession, setKnownSession] = useState(session);
+  if (session !== knownSession) {
+    setKnownSession(session);
+    setDir(startDir);
+    setAsking(null);
+  }
+
   // The selection lives here, where the Extract button needs it. A new view
   // (folder, sort, search) starts with nothing selected: that is adjusted
   // while rendering, not in an effect, so no frame shows the old selection.
   const [selection, dispatch] = useReducer(selectionReducer, emptySelection);
-  const [selectionView, setSelectionView] = useState(view?.view);
-  if (view?.view !== selectionView) {
-    setSelectionView(view?.view);
-    dispatch({ type: "reset" });
+  const [selectionView, setSelectionView] = useState(view);
+  if (view !== selectionView) {
+    setSelectionView(view);
+    // the same place after a change: what was changed is selected
+    const changed = view && selectionView && view.session !== selectionView.session;
+    dispatch(changed ? { type: "restore", ranges: view.select, count: view.count } : { type: "reset" });
   }
 
   // ⌘F: search, like everywhere on the Mac
@@ -127,14 +160,15 @@ export function Browser({ session, summary, startDir, jobs, layout }: Props) {
   const selected = selection.selected.size;
   const canExtract = unsafe === 0 && !jobs.busy;
 
-  const extract = (what: "all" | "here" | "selection") => {
-    if (!canExtract) return;
-    let target: ExtractTarget = { kind: what === "here" ? "here" : "all" };
-    if (what === "selection") {
-      if (!view || selected === 0) return;
-      target = { kind: "selection", view: view.view, ranges: toRanges(selection.selected) };
-    }
-    jobs.extract(session, target);
+  const extract = (target: ExtractTarget | null) => {
+    if (canExtract && target) jobs.extract(session, target);
+  };
+  /** The rows selected; `null`: none. */
+  const rows = (): Items | null =>
+    view && selected > 0 ? { kind: "rows", view: view.view, ranges: toRanges(selection.selected) } : null;
+  const extractRows = () => {
+    const items = rows();
+    extract(items && { kind: "items", items });
   };
 
   // Files chosen in the panel or dropped on the « Add » zone: into the folder
@@ -144,10 +178,116 @@ export function Browser({ session, summary, startDir, jobs, layout }: Props) {
     if (offer.session === session && canAdd) jobs.add(session, view?.dir ?? dir, offer.offer);
   });
 
-  useRustEvent("menu", (action) => {
-    if (action === "extractAll") extract("all");
-    else if (action === "extractSelection") extract("selection");
-  });
+  /** The only row selected, from Rust: it may be far from the rows on screen. */
+  const singleRow = async (): Promise<{ index: number; row: Row } | null> => {
+    const [index] = selection.selected;
+    if (!view || selected !== 1 || index === undefined) return null;
+    const row = (await commands.viewRows(session, view.view, index, index + 1))?.[0];
+    return row ? { index, row } : null;
+  };
+
+  /** Every command on entries, from the keyboard, the menu bar or a context menu. */
+  const perform = async (action: MenuAction, subject: Subject) => {
+    // a dialog is waiting for its answer
+    if (!view || document.querySelector("dialog[open]")) return;
+    const folder = subject.kind === "folder" ? subject.folder : null;
+    const items: Items | null = folder ? { kind: "folder", node: folder.id } : rows();
+    const into = folder?.id ?? view.dir;
+    switch (action) {
+      case "about":
+        return;
+      case "extractAll":
+        extract({ kind: "all" });
+        return;
+      case "extractSelection":
+        extract(items && { kind: "items", items });
+        return;
+      case "addFiles":
+        void commands.pickAdditions();
+        return;
+      case "open": {
+        if (folder) return go(folder.id);
+        const single = await singleRow();
+        if (single?.row.kind === "dir") go(single.row.id);
+        else if (single?.row.kind === "file") jobs.open(session, view.view, single.index);
+        return;
+      }
+      case "copy":
+        if (!items || !canExtract) return;
+        setCut(null);
+        jobs.copy(session, items);
+        return;
+      default:
+    }
+    // the others change the archive
+    if (!canAdd) return;
+    switch (action) {
+      case "cut":
+        if (items) setCut({ session, nodes: new Set(await commands.cutEntries(session, items)) });
+        return;
+      case "paste":
+        void jobs.edit(session, { kind: "paste", dir: into });
+        return;
+      case "newFolder":
+        setAsking({ kind: "newFolder", dir: into, folder: folder?.name ?? view.breadcrumb.at(-1)?.name ?? "" });
+        return;
+      case "rename": {
+        const [index] = selection.selected;
+        if (folder) {
+          if (folder.id !== ROOT) setAsking({ kind: "rename", node: folder.id, name: folder.name });
+        } else if (selected === 1 && index !== undefined) setNaming({ view: view.view, index, pending: null });
+        return;
+      }
+      case "delete": {
+        if (!items || folder?.id === ROOT) return;
+        const name = folder?.name ?? (await singleRow())?.row.name ?? null;
+        setAsking({ kind: "delete", items, name, count: folder ? 1 : selected });
+        return;
+      }
+      default: {
+        const unhandled: never = action;
+        return unhandled;
+      }
+    }
+  };
+  const run = (action: MenuAction, subject: Subject) => {
+    perform(action, subject).catch(() => {}); // the archive was replaced meanwhile
+  };
+
+  // The menu bar acts on the list; a context menu on what was clicked. The
+  // answer comes later, as an event: a ref remembers the question.
+  useRustEvent("menu", (action) => run(action, { kind: "rows" }));
+  const menuSubject = useRef<Subject>({ kind: "shown" });
+  useRustEvent("context-menu", (action) => run(action, menuSubject.current));
+  const can = { extract: canExtract, edit: canAdd };
+
+  const onRowMenu = (index: number | null, row?: Row) => {
+    if (index === null) {
+      menuSubject.current = { kind: "shown" };
+      void commands.contextMenu(shownMenu(can));
+      return;
+    }
+    // a click beside the selection moves it there first, as in the Finder
+    const inside = selection.selected.has(index);
+    if (!inside) dispatch({ type: "click", index, toggle: false, extend: false });
+    menuSubject.current = { kind: "rows" };
+    void commands.contextMenu(rowMenu(can, inside && selected > 1 ? null : (row?.kind ?? null)));
+  };
+  const onFolderMenu = (folder: Folder) => {
+    menuSubject.current = { kind: "folder", folder };
+    void commands.contextMenu(folderMenu(can, folder.id === ROOT));
+  };
+
+  const onRename = async (name: string) => {
+    if (!view || !naming) return null;
+    const { index } = naming;
+    const items: Items = { kind: "rows", view: view.view, ranges: [[index, index + 1]] };
+    const refused = await jobs.edit(session, { kind: "rename", items, name });
+    if (!refused) setNaming({ view: view.view, index, pending: name });
+    return refused;
+  };
+  // the new name shows at once, and goes away if the job fails
+  const shownNaming = naming && naming.view === view?.view && (naming.pending === null || jobs.busy) ? naming : null;
 
   // Opened from the Finder's Services menu to be extracted: do it now. Rust
   // answers once per archive, so StrictMode's second mount finds nothing.
@@ -159,7 +299,7 @@ export function Browser({ session, summary, startDir, jobs, layout }: Props) {
     if (!inTauri) return;
     commands.afterOpen(session).then(
       (then) => {
-        if (then) latestExtract.current(then === "extractHere" ? "here" : "all");
+        if (then) latestExtract.current({ kind: then === "extractHere" ? "here" : "all" });
       },
       () => {},
     );
@@ -219,7 +359,7 @@ export function Browser({ session, summary, startDir, jobs, layout }: Props) {
           label={selected > 0 ? t("tool.extractSelection") : t("tool.extractAll")}
           hint={extractHint}
           disabled={!canExtract}
-          onClick={() => extract(selected > 0 ? "selection" : "all")}
+          onClick={() => (selected > 0 ? extractRows() : extract({ kind: "all" }))}
         />
         {summary.updatable && (
           <Tool
@@ -269,7 +409,10 @@ export function Browser({ session, summary, startDir, jobs, layout }: Props) {
                 session={session}
                 archiveName={summary.name}
                 breadcrumb={view?.breadcrumb ?? []}
+                breadcrumbSession={view?.session ?? session}
                 onGo={go}
+                onCommand={(command, folder) => run(command, { kind: "folder", folder })}
+                onMenu={onFolderMenu}
               />
             </nav>
             <Splitter
@@ -286,8 +429,8 @@ export function Browser({ session, summary, startDir, jobs, layout }: Props) {
           <div className="pane" aria-busy="true" />
         ) : layout.mode === "details" || layout.mode === "list" ? (
           <FolderPane
-            key={view.view}
-            session={session}
+            key={view.place}
+            session={view.session}
             mode={layout.mode}
             view={view}
             query={query}
@@ -299,12 +442,18 @@ export function Browser({ session, summary, startDir, jobs, layout }: Props) {
             onOpenFile={(index) => jobs.open(session, view.view, index)}
             onDrag={(ranges) => jobs.drag(session, view.view, ranges)}
             onParent={parent}
+            naming={shownNaming}
+            cut={cut?.session === view.session ? cut.nodes : NOTHING}
+            onCommand={(command) => run(command, { kind: "rows" })}
+            onRename={onRename}
+            onRenameClose={() => setNaming((now) => (now?.pending === null ? null : now))}
+            onMenu={onRowMenu}
             footer={footer}
           />
         ) : (
           <TilePane
-            key={view.view}
-            session={session}
+            key={view.place}
+            session={view.session}
             mode={layout.mode}
             view={view}
             query={query}
@@ -314,6 +463,12 @@ export function Browser({ session, summary, startDir, jobs, layout }: Props) {
             onOpenFile={(index) => jobs.open(session, view.view, index)}
             onDrag={(ranges) => jobs.drag(session, view.view, ranges)}
             onParent={parent}
+            naming={shownNaming}
+            cut={cut?.session === view.session ? cut.nodes : NOTHING}
+            onCommand={(command) => run(command, { kind: "rows" })}
+            onRename={onRename}
+            onRenameClose={() => setNaming((now) => (now?.pending === null ? null : now))}
+            onMenu={onRowMenu}
             footer={footer}
           />
         )}
@@ -328,7 +483,7 @@ export function Browser({ session, summary, startDir, jobs, layout }: Props) {
               onCommit={(inspectorWidth) => saveLayout({ inspectorWidth })}
             />
             <Inspector
-              session={session}
+              session={view?.session ?? session}
               archiveName={summary.name}
               formatLabel={label}
               view={view?.view ?? null}
@@ -337,6 +492,36 @@ export function Browser({ session, summary, startDir, jobs, layout }: Props) {
           </>
         )}
       </div>
+      {asking?.kind === "delete" && (
+        <DeleteDialog
+          name={asking.name}
+          count={asking.count}
+          onDelete={() => void jobs.edit(session, { kind: "delete", items: asking.items })}
+          onClose={() => setAsking(null)}
+        />
+      )}
+      {asking?.kind === "newFolder" && (
+        <NameDialog
+          title={t("name.newFolder", { folder: asking.folder })}
+          initial={t("name.initial")}
+          submitLabel={t("name.create")}
+          onSubmit={(name) => jobs.edit(session, { kind: "newFolder", dir: asking.dir, name })}
+          onClose={() => setAsking(null)}
+        />
+      )}
+      {asking?.kind === "rename" && (
+        <NameDialog
+          title={t("name.rename", { name: asking.name })}
+          initial={asking.name}
+          submitLabel={t("name.apply")}
+          onSubmit={(name) =>
+            name === asking.name
+              ? Promise.resolve(null)
+              : jobs.edit(session, { kind: "rename", items: { kind: "folder", node: asking.node }, name })
+          }
+          onClose={() => setAsking(null)}
+        />
+      )}
     </div>
   );
 }

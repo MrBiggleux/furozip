@@ -138,7 +138,7 @@ pub async fn extract(
             entries: archive.unsafe_entries.clone(),
         });
     }
-    archive.check_present()?;
+    archive.check_unchanged()?;
     let dest =
         std::path::absolute(request.destination).map_err(|e| AppError::io("destination", e))?;
     let meta = fs::metadata(&dest).map_err(|e| AppError::io("destination", e))?;
@@ -270,7 +270,7 @@ pub fn landing(tree: &Tree, selection: &Selection) -> Vec<NodeId> {
 
 /// The selected nodes that lie under `base`, without those already brought in
 /// by a selected ancestor (a search can list a folder and its content).
-fn top_level(tree: &Tree, base: NodeId, nodes: &[NodeId]) -> Vec<NodeId> {
+pub(crate) fn top_level(tree: &Tree, base: NodeId, nodes: &[NodeId]) -> Vec<NodeId> {
     let chosen: HashSet<NodeId> = nodes.iter().copied().collect();
     let mut kept: Vec<NodeId> = chosen
         .iter()
@@ -665,7 +665,7 @@ const QUARANTINE: &str = "com.apple.quarantine";
 /// The archive's quarantine attribute, set by the browser or mail app that
 /// downloaded it. Copied to every extracted item so Gatekeeper still checks them.
 #[cfg(target_os = "macos")]
-fn quarantine_of(archive: &Path) -> Option<Vec<u8>> {
+pub(crate) fn quarantine_of(archive: &Path) -> Option<Vec<u8>> {
     let size = rustix::fs::getxattr_query(archive, QUARANTINE).ok()?;
     let mut value = vec![0u8; size];
     let read = rustix::fs::getxattr(archive, QUARANTINE, &mut value[..]).ok()?;
@@ -674,12 +674,12 @@ fn quarantine_of(archive: &Path) -> Option<Vec<u8>> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn quarantine_of(_archive: &Path) -> Option<Vec<u8>> {
+pub(crate) fn quarantine_of(_archive: &Path) -> Option<Vec<u8>> {
     None
 }
 
 #[cfg(target_os = "macos")]
-fn set_quarantine(path: &Path, value: &[u8]) -> io::Result<()> {
+pub(crate) fn set_quarantine(path: &Path, value: &[u8]) -> io::Result<()> {
     match rustix::fs::setxattr(path, QUARANTINE, value, rustix::fs::XattrFlags::empty()) {
         // a volume without extended attributes: nothing to carry
         Err(rustix::io::Errno::NOTSUP) | Ok(()) => Ok(()),
@@ -688,7 +688,7 @@ fn set_quarantine(path: &Path, value: &[u8]) -> io::Result<()> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn set_quarantine(_path: &Path, _value: &[u8]) -> io::Result<()> {
+pub(crate) fn set_quarantine(_path: &Path, _value: &[u8]) -> io::Result<()> {
     Ok(())
 }
 

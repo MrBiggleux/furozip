@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import {
   type AppError,
+  type ArchiveEdit,
   Channel,
   type ConflictChoice,
   type CreateOptions,
   commands,
   type ExtractTarget,
+  type Items,
   type JobEvent,
   type NodeId,
 } from "../ipc";
@@ -32,6 +34,13 @@ export interface Jobs {
    * Rust then shows the archive again, in that folder.
    */
   add: (session: number, dir: NodeId, offer: number) => void;
+  /**
+   * Deletes, renames, creates a folder or pastes. Resolves with the error when
+   * the name typed is refused (the field shows it), else `null`.
+   */
+  edit: (session: number, edit: ArchiveEdit) => Promise<AppError | null>;
+  /** Puts entries on the system clipboard. */
+  copy: (session: number, items: Items) => void;
   /** Answers the password dialog: checked by Rust, then the request starts again. */
   unlock: (password: string) => void;
   /** Closes the password dialog without extracting. */
@@ -59,6 +68,13 @@ function call(request: JobRequest, events: Channel<JobEvent>, password: string |
       return commands.createArchive(request.offer, request.options, password, events);
     case "add":
       return commands.addFiles(request.session, request.dir, request.offer, events);
+    case "copy":
+      return commands.copyEntries(request.session, request.items, events);
+    case "delete":
+    case "rename":
+    case "newFolder":
+    case "paste":
+      return commands.editArchive(request.session, request.edit, events);
     default: {
       const unhandled: never = request;
       return unhandled;
@@ -100,8 +116,8 @@ export function useJobs(): Jobs {
       },
       (reason: unknown) => {
         const error = asAppError(reason);
-        if (request.kind === "create") {
-          // refused before it started: the form is still open and says why
+        if (request.kind === "create" || error.kind === "nameTaken" || error.kind === "invalidName") {
+          // refused before it started: the form or the field is still open and says why
           dispatch({ type: "settled", run, started: false });
           return error;
         }
@@ -152,6 +168,11 @@ export function useJobs(): Jobs {
     },
     add: (session, dir, offer) => {
       if (!isBusy(state)) void launch({ kind: "add", session, dir, offer });
+    },
+    edit: (session, edit) =>
+      isBusy(state) ? Promise.resolve(null) : launch({ kind: edit.kind, session, edit }),
+    copy: (session, items) => {
+      if (!isBusy(state)) void launch({ kind: "copy", session, items });
     },
     create: (offer, options, password) =>
       isBusy(state) ? Promise.resolve(null) : launch({ kind: "create", offer, options }, password),

@@ -143,6 +143,9 @@ impl Engine {
 
     /// Writes names, one per line, for `@file` arguments. Names containing a line
     /// break cannot be listed (such archives are refused by `safety` anyway).
+    ///
+    /// 7zz trims each line, then removes the quotes around it: a name that
+    /// starts or ends with a space or a quote is quoted, to be read whole.
     pub fn list_file<'n>(&self, names: impl IntoIterator<Item = &'n [u8]>) -> Result<ListFile> {
         use std::io::Write;
         let mut file = tempfile::Builder::new()
@@ -153,8 +156,15 @@ impl Engine {
             if name.contains(&b'\n') {
                 return Err(AppError::io("list file", "name with a line break"));
             }
-            file.write_all(name)
-                .and_then(|()| file.write_all(b"\n"))
+            let edge = |b: Option<&u8>| matches!(b, Some(b' ' | b'\t' | b'\r' | b'"'));
+            let quote: &[u8] = if edge(name.first()) || edge(name.last()) {
+                b"\""
+            } else {
+                b""
+            };
+            [quote, name, quote, b"\n"]
+                .iter()
+                .try_for_each(|part| file.write_all(part))
                 .map_err(|e| AppError::io("list file", e))?;
         }
         file.flush().map_err(|e| AppError::io("list file", e))?;

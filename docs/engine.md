@@ -249,6 +249,30 @@ conditions of step 5 below.
 - **Same switches as creation.** `-snl -ssp -spd -scsUTF-8`, `-mcu=on` for ZIP, and the
   same Finder-file exclusions.
 
+## Decisions for step 9 (editing)
+
+- **One way to change an archive.** Adding, deleting, renaming, moving and creating a
+  folder all go through `rewrite.rs`: copy next to the archive, run 7zz on the copy, read
+  it again and check that what had to go is gone and what had to come is there, then
+  `rename(2)`. An exit code 0 is not proof: see the next point.
+- **`./` paths.** `d docs` on a TAR made with `tar -cf x.tar .` answers « Everything is Ok »
+  and deletes nothing: the stored path is `./docs`. Such paths are renamed first
+  (`rn ./docs docs`), and absolute ones too.
+- **List files.** 7zz trims each line and drops surrounding quotes: a name that starts or
+  ends with a space, a tab or a quote is written between quotes. A list file must be
+  UTF-8 (exit 7 otherwise): raw legacy names (Linux) are passed as arguments after `--`.
+- **Moving and renaming** are the same `rn` pairs as adding: nothing is decompressed, no
+  password is needed when names are visible. **Deleting** from a 7z may repack a solid
+  block, so an encrypted one needs its password; ZIP and TAR do not.
+- **New folder**: an empty folder added, then `rn` into place. A folder known only by
+  what it holds is written as an entry of its own when it is emptied, or it would vanish.
+- **Attributes.** The copy keeps the archive's permissions, extended attributes and
+  quarantine: 7zz writes a new file and loses them.
+- **macOS companions.** `._name` and `__MACOSX/…/._name` follow the file they describe.
+- **Changed underneath.** Size and modification time are noted when an archive is read, and
+  compared before every use and again just before `rename(2)`: Furozip never writes over a
+  change made by something else, it reads the archive again.
+
 ## Open points and alternatives
 
 | Point | Status | Plan |

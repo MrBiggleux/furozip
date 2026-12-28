@@ -39,6 +39,8 @@ rfd = { version = "0.18", default-features = false }
 # one window: an archive opened from the file manager goes to the running app
 [target.'cfg(target_os = "linux")'.dependencies]
 tauri-plugin-single-instance = "2"
+# the clipboard, through the toolkit Tauri already runs on
+gtk = "0.19"
 
 [lints]
 workspace = true

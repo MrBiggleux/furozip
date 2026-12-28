@@ -9,6 +9,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::listing::{EntryKind, Listing};
 use crate::names;
@@ -141,6 +142,15 @@ pub struct Folder {
 pub struct Crumb {
     pub id: NodeId,
     pub name: String,
+}
+
+/// To compare paths: 7zz and macOS may store « é » composed or decomposed.
+pub fn path_key(path: &[u8]) -> String {
+    match std::str::from_utf8(path) {
+        Ok(path) => path.nfc().collect(),
+        // legacy bytes: one character each, so that none looks like another
+        Err(_) => path.iter().map(|&b| char::from(b)).collect(),
+    }
 }
 
 impl Tree {
@@ -327,6 +337,12 @@ impl Tree {
         if let Some(listed) = &node.listed {
             return listed.to_vec();
         }
+        self.path(id)
+    }
+
+    /// The components joined, without what may surround them in the listing
+    /// (leading `/` or `./`, doubled slashes): where the node is, one way only.
+    pub fn path(&self, id: NodeId) -> Vec<u8> {
         let mut parts = Vec::new();
         let mut cur = id;
         while cur != NodeId::ROOT {
@@ -335,6 +351,39 @@ impl Tree {
         }
         parts.reverse();
         parts.join(&b'/')
+    }
+
+    /// The node at `path` (as [`Tree::path`] writes it).
+    pub fn find(&self, path: &[u8]) -> Option<NodeId> {
+        path.split(|b| *b == b'/')
+            .filter(|part| !part.is_empty())
+            .try_fold(NodeId::ROOT, |dir, part| {
+                let named = |id: &NodeId| *self.node(*id).raw == *part;
+                self.node(dir).children.iter().copied().find(named)
+            })
+    }
+
+    /// Every node by its path ([`path_key`]): to find many at once.
+    pub fn index(&self) -> HashMap<String, NodeId> {
+        self.ids()
+            .map(|id| (path_key(&self.path(id)), id))
+            .collect()
+    }
+
+    /// The deepest folder that still exists on the way to `path`.
+    pub fn nearest_folder(&self, path: &[u8]) -> NodeId {
+        let mut dir = NodeId::ROOT;
+        for part in path.split(|b| *b == b'/').filter(|part| !part.is_empty()) {
+            let next =
+                self.node(dir).children.iter().copied().find(|&id| {
+                    self.node(id).kind == EntryKind::Dir && *self.node(id).raw == *part
+                });
+            match next {
+                Some(id) => dir = id,
+                None => break,
+            }
+        }
+        dir
     }
 
     /// Display path relative to `base` ("" when equal).

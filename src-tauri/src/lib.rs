@@ -2,8 +2,10 @@
 //! the commands the UI may call. Rust decides, React displays.
 
 mod add;
+mod clipboard;
 mod commands;
 mod create;
+mod edit;
 mod jobs;
 mod locales;
 mod menu;
@@ -68,6 +70,7 @@ pub fn run() {
                 jobs: Default::default(),
                 creations: Default::default(),
                 additions: Default::default(),
+                copies: Default::default(),
                 journal,
                 updates: Default::default(),
             });
@@ -84,8 +87,13 @@ pub fn run() {
         .on_menu_event(menu::on_event)
         .on_window_event(|window, event| {
             // files dropped on the window: Rust gets the paths, the UI only the zone
-            if let WindowEvent::DragDrop(drop) = event {
-                create::on_drag(window, drop);
+            match event {
+                WindowEvent::DragDrop(drop) => create::on_drag(window, drop),
+                // back from another app, which may have changed the archive
+                WindowEvent::Focused(true) => {
+                    session::refresh_if_changed(window.app_handle(), false);
+                }
+                _ => {}
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -113,6 +121,11 @@ pub fn run() {
             commands::offer_empty_archive,
             commands::pick_additions,
             commands::add_files,
+            commands::edit_archive,
+            commands::cut_entries,
+            commands::copy_entries,
+            commands::follow_folders,
+            commands::context_menu,
             commands::open_job,
             commands::update_state,
             commands::install_update,
@@ -134,6 +147,7 @@ pub fn run() {
                 if let Some(state) = app.try_state::<AppState>() {
                     // a running extraction stops and removes its staging folder
                     state.jobs.cancel_all_and_wait();
+                    state.copies.forget();
                     // wipes the password
                     state.sessions.close();
                     if let Err(e) = state.journal.sweep() {

@@ -16,9 +16,13 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::create::{CreateOptions, OfferId};
-use crate::jobs::{self, AddJob, CreateJob, ExtractTarget, JobEvent, JobId, JobKind};
+use crate::edit::{self, ArchiveEdit, Items};
+use crate::jobs::{self, ChangeJob, CreateJob, ExtractTarget, JobEvent, JobId, JobKind, What};
+use crate::menu::{self, ContextEntry};
 use crate::prefs::{Layout, Preferences};
-use crate::session::{AfterOpen, ArchiveEvent, Inspection, SessionId, Target, ViewId, ViewInfo};
+use crate::session::{
+    AfterOpen, ArchiveEvent, Inspection, SessionId, Target, ViewId, ViewInfo, noting,
+};
 use crate::state::AppState;
 use crate::update::{self, UpdateEvent};
 
@@ -198,7 +202,7 @@ pub async fn extract<R: Runtime>(
     let Some(selected) = state.sessions.selection(session, &target) else {
         return Ok(false);
     };
-    selected.archive.check_present()?;
+    noting(&app, selected.archive.check_unchanged())?;
     let here = matches!(target, ExtractTarget::Here);
     let mut target = selected;
     // asked before the folder panel, not after
@@ -249,13 +253,15 @@ pub fn drag_out<R: Runtime>(
     if state.jobs.busy() {
         return Ok(false);
     }
-    let Some(target) = state
-        .sessions
-        .selection(session, &ExtractTarget::Selection { view, ranges })
-    else {
+    let Some(target) = state.sessions.selection(
+        session,
+        &ExtractTarget::Items {
+            items: Items::Rows { view, ranges },
+        },
+    ) else {
         return Ok(false);
     };
-    target.archive.check_present()?;
+    noting(&app, target.archive.check_unchanged())?;
     // asked now: once dropped, there is no one left to ask
     if target.password.is_none() && extract::needs_password(&target.archive, &target.what) {
         return Err(AppError::PasswordRequired);
@@ -310,7 +316,7 @@ pub fn open_entry<R: Runtime>(
         return Ok(false);
     };
     let (archive, id) = (&target.archive, target.what);
-    archive.check_present()?;
+    noting(&app, archive.check_unchanged())?;
     let node = archive.tree.node(id);
     let (shown, base) = (node.name.to_string(), node.parent);
     // one folder per opening: two entries of the same name never collide
@@ -462,17 +468,78 @@ pub fn add_files<R: Runtime>(
     let Some(target) = state.sessions.addition(session, dir) else {
         return Ok(false);
     };
-    let work = AddJob {
+    let work = ChangeJob {
         session,
-        target,
-        sources,
+        archive: target.archive,
+        password: target.password,
+        what: What::Add {
+            sources,
+            into: dir,
+            on_conflict: None,
+        },
     };
-    furozip_core::update::check(&work.request())?;
-    let started = jobs::start_add(&app, events, work);
+    noting(&app, work.check())?;
+    let started = jobs::start_change(&app, events, work);
     if started {
         state.additions.take(offer);
     }
     Ok(started)
+}
+
+/// Delete, rename, create a folder or paste, reporting on `events`; the
+/// archive is then shown again, in the same folder, under a new session.
+/// `false`: the session or the rows were replaced, or another job runs.
+/// `PasswordRequired`: call `unlock`, then try again. Refused before anything
+/// starts (a name taken, nothing to paste…): the error.
+#[tauri::command]
+pub fn edit_archive<R: Runtime>(
+    app: AppHandle<R>,
+    session: SessionId,
+    edit: ArchiveEdit,
+    events: Channel<JobEvent>,
+) -> Result<bool, AppError> {
+    noting(&app, edit::start(&app, session, edit, events))
+}
+
+/// Remember entries for the next paste, which moves them. Returns their ids.
+#[tauri::command]
+pub fn cut_entries<R: Runtime>(app: AppHandle<R>, session: SessionId, items: Items) -> Vec<NodeId> {
+    edit::cut(&app, session, &items)
+}
+
+/// Put entries on the system clipboard, extracted into the private folder
+/// first; reported on `events`. `false` and `PasswordRequired`: as for `extract`.
+#[tauri::command]
+pub fn copy_entries<R: Runtime>(
+    app: AppHandle<R>,
+    session: SessionId,
+    items: Items,
+    events: Channel<JobEvent>,
+) -> Result<bool, AppError> {
+    noting(&app, edit::copy(&app, session, &items, events))
+}
+
+/// Where folders of session `from` are in `session`, the same archive read
+/// again: those that are gone are left out.
+#[tauri::command]
+pub fn follow_folders(
+    state: State<'_, AppState>,
+    session: SessionId,
+    from: SessionId,
+    folders: Vec<NodeId>,
+) -> Vec<NodeId> {
+    state.sessions.follow_folders(session, from, &folders)
+}
+
+/// Show a context menu under the pointer; `null` is a separator. The choice
+/// comes back as a `context-menu` event.
+#[tauri::command]
+pub fn context_menu<R: Runtime>(
+    app: AppHandle<R>,
+    window: tauri::WebviewWindow<R>,
+    entries: Vec<Option<ContextEntry>>,
+) -> Result<(), AppError> {
+    menu::context(&app, &window, &entries).map_err(|e| AppError::io("menu", e))
 }
 
 /// Open the archive a finished creation wrote.

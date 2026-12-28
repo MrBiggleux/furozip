@@ -21,14 +21,14 @@ describe("archiveReducer", () => {
     state = archiveReducer(state, { kind: "opening", session: 1, name: "a.zip", keepsOpen: false });
     expect(state).toEqual({ status: "analyzing", session: 1, name: "a.zip" });
     state = archiveReducer(state, { kind: "opened", session: 1, summary, dir: 0, refreshed: false });
-    expect(state).toEqual({ status: "open", session: 1, summary, dir: 0, refreshed: false, next: null });
+    expect(state).toEqual({ status: "open", session: 1, origin: 1, summary, dir: 0, refreshed: false, next: null });
   });
 
-  it("shows a refreshed archive in the folder files were added to", () => {
+  it("shows an archive read again in its folder, on the same screen", () => {
     const open = archiveReducer(initialArchiveState, { kind: "opened", session: 3, summary, dir: 0, refreshed: false });
     const added = { ...summary, entries: 4 };
     const state = archiveReducer(open, { kind: "opened", session: 4, summary: added, dir: 7, refreshed: true });
-    expect(state).toEqual({ status: "open", session: 4, summary: added, dir: 7, refreshed: true, next: null });
+    expect(state).toEqual({ status: "open", session: 4, origin: 3, summary: added, dir: 7, refreshed: true, next: null });
   });
 
   describe("another archive opened over the one on screen", () => {
@@ -46,7 +46,7 @@ describe("archiveReducer", () => {
     it("gives way to it once open", () => {
       const b = { ...summary, name: "b.zip" };
       const state = archiveReducer(opening, { kind: "opened", session: 5, summary: b, dir: 0, refreshed: false });
-      expect(state).toEqual({ status: "open", session: 5, summary: b, dir: 0, refreshed: false, next: null });
+      expect(state).toEqual({ status: "open", session: 5, origin: 5, summary: b, dir: 0, refreshed: false, next: null });
     });
 
     it("still hears about it after files were added to the archive on screen", () => {
@@ -102,7 +102,7 @@ describe("archiveReducer", () => {
       state = archiveReducer(state, { kind: "unlock", session: 5 });
       expect(state.status).toBe("unlocking");
       state = archiveReducer(state, { kind: "opened", session: 5, summary, dir: 0, refreshed: false });
-      expect(state).toEqual({ status: "open", session: 5, summary, dir: 0, refreshed: false, next: null });
+      expect(state).toEqual({ status: "open", session: 5, origin: 5, summary, dir: 0, refreshed: false, next: null });
     });
 
     it("keeps the error when the start-up query repeats `locked`", () => {

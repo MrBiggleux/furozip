@@ -1,6 +1,17 @@
 import { useEffect, useState } from "react";
 import { commands, type NodeId, type Sort, type ViewInfo } from "../../ipc";
 
+/** A view, and the session it belongs to: older than the archive's for the instant a new view takes to arrive. */
+export interface ShownView extends ViewInfo {
+  session: number;
+  /**
+   * Counts the places shown: another folder, sort or search is a new one, the
+   * same folder after a change to the archive is not. The list is keyed by it,
+   * and keeps its scroll position and the focus.
+   */
+  place: number;
+}
+
 /**
  * Ask Rust for one folder, sorted and filtered. The previous view stays on
  * screen until the new one arrives, so the list never flashes empty; an answer
@@ -15,13 +26,19 @@ export function useView(
   sort: Sort,
   query: string,
   macFiles: boolean,
-): ViewInfo | null {
-  const [view, setView] = useState<ViewInfo | null>(null);
+): ShownView | null {
+  const [view, setView] = useState<ShownView | null>(null);
   const { key, descending } = sort;
   useEffect(() => {
     let live = true;
     commands.openView(session, dir, { key, descending }, query === "" ? null : query).then(
-      (info) => live && info && setView(info),
+      (info) => {
+        if (!live || !info) return;
+        setView((before) => {
+          const same = before !== null && before.session !== session;
+          return { ...info, session, place: same ? before.place : (before?.place ?? 0) + 1 };
+        });
+      },
       () => {},
     );
     return () => {

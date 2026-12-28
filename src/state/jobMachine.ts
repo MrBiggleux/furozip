@@ -1,7 +1,9 @@
 import type { AppError } from "../ipc/bindings/AppError";
+import type { ArchiveEdit } from "../ipc/bindings/ArchiveEdit";
 import type { Conflict } from "../ipc/bindings/Conflict";
 import type { CreateOptions } from "../ipc/bindings/CreateOptions";
 import type { ExtractTarget } from "../ipc/bindings/ExtractTarget";
+import type { Items } from "../ipc/bindings/Items";
 import type { JobEvent } from "../ipc/bindings/JobEvent";
 
 /**
@@ -15,7 +17,11 @@ export type JobRequest =
   | { kind: "drag"; session: number; view: number; ranges: Array<[number, number]> }
   | { kind: "create"; offer: number; options: CreateOptions }
   /** Files Rust offered (`add-request`), into the folder `dir` shown. */
-  | { kind: "add"; session: number; dir: number; offer: number };
+  | { kind: "add"; session: number; dir: number; offer: number }
+  /** « delete », « rename », « newFolder » or « paste ». */
+  | { kind: ArchiveEdit["kind"]; session: number; edit: ArchiveEdit }
+  /** Onto the system clipboard. */
+  | { kind: "copy"; session: number; items: Items };
 
 export type JobKind = JobRequest["kind"];
 

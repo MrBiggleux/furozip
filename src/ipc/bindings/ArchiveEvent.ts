@@ -14,12 +14,12 @@ export type ArchiveEvent = { "kind": "opening", session: number, name: string,
  */
 keepsOpen: boolean, } | { "kind": "opened", session: number, summary: ArchiveSummary, 
 /**
- * The folder to show first: the root, or after files were added,
- * the folder they went into.
+ * The folder to show first: the root, or the one on screen when the
+ * archive is read again.
  */
 dir: NodeId, 
 /**
- * The same archive, read again after files were added: no
- * unwrapping animation this time.
+ * The same archive, read again after a change: no unwrapping
+ * animation this time.
  */
 refreshed: boolean, } | { "kind": "locked", session: number, name: string, } | { "kind": "failed", session: number, name: string, error: AppError, };

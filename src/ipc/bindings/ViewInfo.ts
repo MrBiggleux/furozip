@@ -9,4 +9,9 @@ export type ViewInfo = { view: number, dir: NodeId, count: number,
 /**
  * From the archive (named after its file) down to `dir`.
  */
-breadcrumb: Array<Crumb>, };
+breadcrumb: Array<Crumb>, 
+/**
+ * Rows to select, as `[start, end)` ranges: what was just added, renamed
+ * or moved. For the first view after the archive was read again.
+ */
+select: Array<[number, number]>, };

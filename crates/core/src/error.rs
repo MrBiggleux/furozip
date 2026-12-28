@@ -29,6 +29,27 @@ pub enum AppError {
     #[error("the archive is gone: {name}")]
     ArchiveMissing { name: String },
 
+    /// Replaced or modified by something else since it was opened: what the
+    /// window shows is no longer what the file holds.
+    #[error("the archive changed: {name}")]
+    ArchiveChanged { name: String },
+
+    /// Renaming or creating: another item of the folder has this name.
+    #[error("name taken: {name}")]
+    NameTaken { name: String },
+
+    /// Empty, `.`, `..`, with a slash or a control character, or too long.
+    #[error("unusable name")]
+    InvalidName,
+
+    /// Moving a folder into itself, or into a folder it holds.
+    #[error("moved into itself: {name}")]
+    IntoItself { name: String },
+
+    /// The clipboard holds no file, and nothing was cut.
+    #[error("nothing to paste")]
+    NothingToPaste,
+
     #[error("unsupported archive type")]
     Unsupported,
 

@@ -7,6 +7,7 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde::Serialize;
 
@@ -55,6 +56,25 @@ pub struct Archive {
     pub unsafe_entries: Vec<UnsafeEntry>,
     /// Exit-1 warnings from the listing, for logs.
     pub warning: Option<String>,
+    /// The file as it was when it was read: [`Archive::check_unchanged`].
+    pub stamp: Stamp,
+}
+
+/// Tells a file from a later version of it. Not its inode: some network and
+/// FUSE volumes give the same file a new one each time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Stamp {
+    size: u64,
+    modified: Option<SystemTime>,
+}
+
+impl Stamp {
+    fn of(meta: &std::fs::Metadata) -> Self {
+        Stamp {
+            size: meta.len(),
+            modified: meta.modified().ok(),
+        }
+    }
 }
 
 pub enum Opened {
@@ -105,8 +125,10 @@ impl Archive {
         // Absolute, so it can never be read as a switch. Entry names never go in
         // argv either: they travel in list files (an entry may be called "-y").
         let path = &std::path::absolute(path).map_err(|e| AppError::io("archive path", e))?;
-        // 7zz reports a missing file as a generic exit 2: check first, for a clear message
+        // 7zz reports a missing file as a generic exit 2: check first, for a clear
+        // message. Stamped before it is read: a change meanwhile is noticed later
         let meta = metadata(path)?;
+        let stamp = Stamp::of(&meta);
         if meta.is_dir() {
             return Err(AppError::io(
                 "open archive",
@@ -194,14 +216,23 @@ impl Archive {
             encryption,
             unsafe_entries,
             warning,
+            stamp,
         })))
     }
 
-    /// Whether the archive is still where it was opened. Asked first by all
-    /// that reads it again: it may have been moved or deleted meanwhile, and
-    /// 7zz would only say « exit 2 ».
-    pub fn check_present(&self) -> Result<()> {
-        metadata(&self.path).map(|_| ())
+    /// Whether the archive is still where it was opened, and still the same
+    /// file. Asked first by all that reads or writes it again. Moved or
+    /// deleted, 7zz would only say « exit 2 »; replaced or modified, the
+    /// listing on screen would be wrong: a file could be overwritten without
+    /// a question.
+    pub fn check_unchanged(&self) -> Result<()> {
+        if Stamp::of(&metadata(&self.path)?) == self.stamp {
+            Ok(())
+        } else {
+            Err(AppError::ArchiveChanged {
+                name: self.name.clone(),
+            })
+        }
     }
 
     /// Checks a password against the content, for an archive whose names are
@@ -214,7 +245,7 @@ impl Archive {
         cancel: Option<&CancellationToken>,
     ) -> Result<()> {
         password.validate()?;
-        self.check_present()?;
+        self.check_unchanged()?;
         // prefer a file with data: an empty one proves little
         let probe = self
             .tree

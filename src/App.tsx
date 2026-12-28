@@ -74,9 +74,18 @@ function Shell({ preferences }: { preferences: Preferences }) {
   useRustEvent("menu", (action) => {
     if (action === "about") setAboutOpen(true);
   });
+  // the web view's own menu (« Reload »…) has no place in a desktop app;
+  // text fields keep theirs, for the clipboard
+  useEffect(() => {
+    const onMenu = (e: MouseEvent) => {
+      if (!(e.target instanceof Element && e.target.closest("input, textarea"))) e.preventDefault();
+    };
+    window.addEventListener("contextmenu", onMenu);
+    return () => window.removeEventListener("contextmenu", onMenu);
+  }, []);
   const archive = useArchive();
   // Each newly opened archive unfolds once; not when it is read again after
-  // files were added to it. Adjusted during render, as React recommends for
+  // a change. Adjusted during render, as React recommends for
   // state that follows a prop: no effect, no extra frame.
   const opened = archive.state.status === "open" ? archive.state.session : null;
   const refreshed = archive.state.status === "open" && archive.state.refreshed;
@@ -107,7 +116,12 @@ function Shell({ preferences }: { preferences: Preferences }) {
         {jobs.state.status === "idle" && <UpdateCard update={update} busy={jobs.busy} />}
       </div>
       {jobs.state.status === "conflict" && (
-        <ConflictDialog conflict={jobs.state.conflict} onAnswer={jobs.answer} onStop={jobs.cancel} />
+        <ConflictDialog
+          conflict={jobs.state.conflict}
+          pasting={jobs.state.kind === "paste"}
+          onAnswer={jobs.answer}
+          onStop={jobs.cancel}
+        />
       )}
       {jobs.state.status === "password" && (
         <PasswordDialog
@@ -166,7 +180,7 @@ function ArchiveView({ archive, jobs, layout }: { archive: ArchiveHandle; jobs: 
     case "open":
       return (
         <Browser
-          key={state.session}
+          key={state.origin}
           session={state.session}
           summary={state.summary}
           startDir={state.dir}

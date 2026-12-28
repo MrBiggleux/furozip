@@ -6,6 +6,8 @@ import { useModal } from "../../hooks/useModal";
 
 interface Props {
   conflict: Conflict;
+  /** Pasted, not added: only the words change. */
+  pasting: boolean;
   onAnswer: (choice: ConflictChoice, applyToAll: boolean) => void;
   onStop: () => void;
 }
@@ -15,7 +17,7 @@ interface Props {
  * as Cancel does in the Finder's own copy dialogs. Mounted for one question:
  * the job machine leaves the `conflict` state as soon as it is answered.
  */
-export function ConflictDialog({ conflict, onAnswer, onStop }: Props) {
+export function ConflictDialog({ conflict, pasting, onAnswer, onStop }: Props) {
   const t = useT();
   const titleId = useId();
   const allId = useId();
@@ -36,10 +38,13 @@ export function ConflictDialog({ conflict, onAnswer, onStop }: Props) {
   return (
     <dialog ref={dialog} className="conflict" aria-labelledby={titleId} onCancel={onCancel}>
       <h1 id={titleId}>{t("conflict.title", { name: conflict.name, folder: conflict.folder })}</h1>
-      <p>{t(adding ? "conflict.add.body" : "conflict.body")}</p>
+      <p>{t(pasting ? "conflict.paste.body" : adding ? "conflict.add.body" : "conflict.body")}</p>
       <dl className="conflict-items">
         <Item label={t(adding ? "conflict.add.existing" : "conflict.existing")} item={conflict.existing} />
-        <Item label={t(adding ? "conflict.add.incoming" : "conflict.incoming")} item={conflict.incoming} />
+        <Item
+          label={t(pasting ? "conflict.paste.incoming" : adding ? "conflict.add.incoming" : "conflict.incoming")}
+          item={conflict.incoming}
+        />
       </dl>
       {folderKept && <p className="conflict-note">{t("conflict.folderKept")}</p>}
       {folder && adding && <p className="conflict-note">{t("conflict.folderReplaced")}</p>}
