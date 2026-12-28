@@ -86,6 +86,7 @@ pub fn check(request: &Request) -> Result<()> {
     if request.sources.is_empty() {
         return Err(AppError::io("sources", "nothing to add"));
     }
+    archive.check_present()?;
     if (archive.content_encrypted || archive.names_hidden) && request.password.is_none() {
         return Err(AppError::PasswordRequired);
     }
@@ -209,7 +210,9 @@ pub async fn add(
         return Err(AppError::Cancelled);
     }
 
-    // 2. a copy, next to the archive: the only file 7zz changes
+    // 2. a copy, next to the archive: the only file 7zz changes. Checked once
+    // more: a conflict may have waited a long time for its answer
+    archive.check_present()?;
     let folder = archive
         .path
         .parent()

@@ -82,6 +82,18 @@ pub struct ArchiveSummary {
     pub updatable: bool,
 }
 
+fn metadata(path: &Path) -> Result<std::fs::Metadata> {
+    std::fs::metadata(path).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => AppError::ArchiveMissing {
+            name: path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        },
+        _ => AppError::io("open archive", e),
+    })
+}
+
 impl Archive {
     /// Pass a password only once a first `open(None)` returned [`Opened::Locked`].
     pub async fn open(
@@ -94,9 +106,7 @@ impl Archive {
         // argv either: they travel in list files (an entry may be called "-y").
         let path = &std::path::absolute(path).map_err(|e| AppError::io("archive path", e))?;
         // 7zz reports a missing file as a generic exit 2: check first, for a clear message
-        let meta = tokio::fs::metadata(path)
-            .await
-            .map_err(|e| AppError::io("open archive", e))?;
+        let meta = metadata(path)?;
         if meta.is_dir() {
             return Err(AppError::io(
                 "open archive",
@@ -187,6 +197,13 @@ impl Archive {
         })))
     }
 
+    /// Whether the archive is still where it was opened. Asked first by all
+    /// that reads it again: it may have been moved or deleted meanwhile, and
+    /// 7zz would only say « exit 2 ».
+    pub fn check_present(&self) -> Result<()> {
+        metadata(&self.path).map(|_| ())
+    }
+
     /// Checks a password against the content, for an archive whose names are
     /// visible: 7zz tests the smallest encrypted file (`t` decompresses it and
     /// checks its CRC, so a ZipCrypto header that matches by chance is caught).
@@ -197,6 +214,7 @@ impl Archive {
         cancel: Option<&CancellationToken>,
     ) -> Result<()> {
         password.validate()?;
+        self.check_present()?;
         // prefer a file with data: an empty one proves little
         let probe = self
             .tree

@@ -138,6 +138,7 @@ pub async fn extract(
             entries: archive.unsafe_entries.clone(),
         });
     }
+    archive.check_present()?;
     let dest =
         std::path::absolute(request.destination).map_err(|e| AppError::io("destination", e))?;
     let meta = fs::metadata(&dest).map_err(|e| AppError::io("destination", e))?;

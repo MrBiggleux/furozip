@@ -25,6 +25,10 @@ pub enum AppError {
     #[error("unreadable archive: {detail}")]
     Unreadable { detail: String },
 
+    /// Moved, renamed or deleted: since it was opened, or before.
+    #[error("the archive is gone: {name}")]
+    ArchiveMissing { name: String },
+
     #[error("unsupported archive type")]
     Unsupported,
 

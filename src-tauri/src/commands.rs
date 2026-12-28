@@ -198,6 +198,7 @@ pub async fn extract<R: Runtime>(
     let Some(selected) = state.sessions.selection(session, &target) else {
         return Ok(false);
     };
+    selected.archive.check_present()?;
     let here = matches!(target, ExtractTarget::Here);
     let mut target = selected;
     // asked before the folder panel, not after
@@ -254,6 +255,7 @@ pub fn drag_out<R: Runtime>(
     else {
         return Ok(false);
     };
+    target.archive.check_present()?;
     // asked now: once dropped, there is no one left to ask
     if target.password.is_none() && extract::needs_password(&target.archive, &target.what) {
         return Err(AppError::PasswordRequired);
@@ -308,6 +310,7 @@ pub fn open_entry<R: Runtime>(
         return Ok(false);
     };
     let (archive, id) = (&target.archive, target.what);
+    archive.check_present()?;
     let node = archive.tree.node(id);
     let (shown, base) = (node.name.to_string(), node.parent);
     // one folder per opening: two entries of the same name never collide

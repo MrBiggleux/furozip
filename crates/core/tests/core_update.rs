@@ -212,6 +212,36 @@ async fn add_to(
 }
 
 #[tokio::test]
+async fn an_archive_deleted_since_it_was_opened_is_named() {
+    let sb = Sandbox::new();
+    let dir = new_files(&sb, &[("added.txt", "new")]);
+    let gone = AppError::ArchiveMissing {
+        name: "base.zip".into(),
+    };
+    let path = base(&sb, "zip", None);
+    let archive = open(&sb, &path, None).await;
+    let readme = folder(&archive.tree, "docs/readme.txt");
+    std::fs::remove_file(&path).unwrap();
+    let sources = [dir.join("added.txt")];
+    let added = add_to(&sb, &archive, &sources, "", None, &mut Script::default()).await;
+    assert_eq!(added, Err(gone.clone()));
+    let preview = archive.read_preview(&engine(&sb), readme, None, None).await;
+    assert_eq!(preview, Err(gone.clone()));
+    assert!(std::fs::read_dir(sb.input()).unwrap().next().is_none());
+
+    // encrypted: said before the password is asked for, and when it is given
+    let secret = format!("p-{}", std::process::id());
+    let password = Password::new(secret.clone()).unwrap();
+    let path = base(&sb, "zip", Some(&secret));
+    let archive = open(&sb, &path, None).await;
+    std::fs::remove_file(&path).unwrap();
+    let added = add_to(&sb, &archive, &sources, "", None, &mut Script::default()).await;
+    assert_eq!(added, Err(gone.clone()));
+    let checked = archive.check_password(&engine(&sb), &password, None).await;
+    assert_eq!(checked, Err(gone));
+}
+
+#[tokio::test]
 async fn adds_into_the_root_and_into_a_folder() {
     let sb = Sandbox::new();
     for format in FORMATS {

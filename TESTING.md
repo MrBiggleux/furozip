@@ -557,6 +557,10 @@ Files: `tests/prepare.sh 17`. The archives are in `fz17`, the files to add in
       (`7zz l` without password lists nothing).
 - [ ] `Vacances.tar.gz` and `exemple.rar`: no « Ajouter » button, no « Ajouter » zone; ⇧⌘A does
       nothing.
+- [ ] With `Vacances.zip` open, delete or rename it in the Finder, then add `note.txt`,
+      extract, drag a row out, double-click a file, select another image: each says that
+      « Vacances.zip » was moved, renamed or deleted, and no folder is left behind. The
+      list stays. (`tests/prepare.sh 17` brings it back.)
 - [ ] Drop the folder `avec-DS_Store`: only `visible.txt` is in it, even with Présentation ›
       Afficher les fichiers macOS.
 

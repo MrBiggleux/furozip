@@ -224,6 +224,31 @@ async fn one_item_at_the_root_goes_straight_into_the_destination() {
 }
 
 #[tokio::test]
+async fn an_archive_deleted_since_it_was_opened_is_named() {
+    let sb = Sandbox::new();
+    files(&sb, &[("a.txt", "a"), ("b.txt", "b")]);
+    archive_files(&sb, "../in/gone.zip", &["a.txt", "b.txt"]);
+    let archive = open(&sb, "gone.zip").await;
+    std::fs::remove_file(sb.input().join("gone.zip")).unwrap();
+    let result = extract_to(
+        &sb,
+        &archive,
+        Selection::All,
+        &mut Script::default(),
+        &CancellationToken::new(),
+    )
+    .await;
+    assert_eq!(
+        result.err(),
+        Some(AppError::ArchiveMissing {
+            name: "gone.zip".into()
+        })
+    );
+    // not even the folder named after the archive
+    assert!(std::fs::read_dir(sb.dest()).unwrap().next().is_none());
+}
+
+#[tokio::test]
 async fn several_items_at_the_root_get_a_folder_named_after_the_archive() {
     let sb = Sandbox::new();
     files(&sb, &[("a.txt", "a"), ("dir/b.txt", "b")]);
