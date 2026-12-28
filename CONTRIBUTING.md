@@ -31,6 +31,10 @@ on macOS and on Linux (x86-64 and ARM64); the unsigned disk image, AppImages,
 `.deb` and `.rpm` can be downloaded from the run's « Artifacts » to try the
 change.
 
+On macOS, that disk image has no Developer ID: the first opening is refused.
+Open System Settings › Privacy & Security, scroll down to Furozip and choose
+« Open Anyway ». Releases are signed and notarized, and open directly.
+
 Keep to the principles in the README: the web view never touches the disk, and
 a new command needs its `allow-…` permission in `src-tauri/build.rs` and
 `src-tauri/capabilities/main.json`.

@@ -119,11 +119,26 @@ jobs:
       - name: Rust tests
         run: cargo test --workspace --locked
 
-      # No Developer ID here: the app is only signed ad hoc, so macOS asks to
-      # confirm the first opening (right-click › Open). No updater archive
-      # either, which needs the release's private key.
+      # No Developer ID here (« unsigned »): the app is signed ad hoc ("-").
+      # Without even that, the bundle has no seal, and macOS calls a downloaded
+      # copy damaged, with no way to open it. With it, the first opening is
+      # refused, then allowed in System Settings › Privacy & Security. No
+      # updater archive either, which needs the release's private key.
       - name: Build
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
         run: npx tauri build --ci --target "$TARGET" --bundles app,dmg
+
+      # what is checked is the copy in the disk image: the one people install
+      - name: Verify the ad hoc signature
+        run: |
+          mount="$RUNNER_TEMP/furozip-dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$BUNDLE"/dmg/*.dmg
+          app="$mount/Furozip.app"
+          codesign --verify --strict --deep --verbose=2 "$app"
+          codesign --display --verbose=2 "$app"
+          "$app/Contents/MacOS/7zz" i > /dev/null
+          hdiutil detach "$mount"
 
       - name: Name the disk image
         run: |
