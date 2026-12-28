@@ -100,7 +100,7 @@ it. The UI and the native menus pick it up; the tests check that no key is missi
 - `docs/engine.md`: how 7zz actually behaves, and the decisions derived from it
 - `docs/release.md`: signing, notarization and the release workflow
 - `docs/repository.md`: GitHub settings, and the checklist for going public
-- `TESTING.md`: manual checks
+- `TESTING.md`: manual checks; `tests/prepare.sh` makes the files they need
 
 ## Continuous integration and releases
 
