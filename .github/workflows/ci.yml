@@ -133,7 +133,8 @@ jobs:
       - name: Verify the ad hoc signature
         run: |
           mount="$RUNNER_TEMP/furozip-dmg"
-          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$BUNDLE"/dmg/*.dmg
+          # it shows the GPL and asks to agree before it mounts
+          yes | hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$BUNDLE"/dmg/*.dmg > /dev/null
           app="$mount/Furozip.app"
           codesign --verify --strict --deep --verbose=2 "$app"
           codesign --display --verbose=2 "$app"
