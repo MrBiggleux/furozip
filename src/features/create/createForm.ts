@@ -2,6 +2,8 @@ import type { Format, Level } from "../../ipc";
 
 /** In the order the form shows them. */
 export const FORMATS: readonly Format[] = ["zip", "sevenZip", "tar", "tarGz", "tarBz2", "tarXz"];
+/** The formats files can be added to later: the only ones an empty archive is made in. */
+export const EMPTY_FORMATS: readonly Format[] = ["zip", "sevenZip", "tar"];
 export const LEVELS: readonly Level[] = ["store", "fast", "normal", "maximum"];
 
 export const EXTENSIONS: Record<Format, string> = {

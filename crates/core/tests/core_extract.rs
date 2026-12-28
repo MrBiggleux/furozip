@@ -14,7 +14,7 @@ use furozip_core::archive::{Archive, Opened};
 use furozip_core::engine::{CancellationToken, Engine, Progress};
 use furozip_core::extract::{
     Conflict, ConflictChoice, Extracted, Reporter, Request, Resolution, Selection, extract,
-    needs_password,
+    landing, needs_password,
 };
 use furozip_core::secret::Password;
 use furozip_core::staging::Journal;
@@ -224,6 +224,31 @@ async fn one_item_at_the_root_goes_straight_into_the_destination() {
 }
 
 #[tokio::test]
+async fn an_archive_deleted_since_it_was_opened_is_named() {
+    let sb = Sandbox::new();
+    files(&sb, &[("a.txt", "a"), ("b.txt", "b")]);
+    archive_files(&sb, "../in/gone.zip", &["a.txt", "b.txt"]);
+    let archive = open(&sb, "gone.zip").await;
+    std::fs::remove_file(sb.input().join("gone.zip")).unwrap();
+    let result = extract_to(
+        &sb,
+        &archive,
+        Selection::All,
+        &mut Script::default(),
+        &CancellationToken::new(),
+    )
+    .await;
+    assert_eq!(
+        result.err(),
+        Some(AppError::ArchiveMissing {
+            name: "gone.zip".into()
+        })
+    );
+    // not even the folder named after the archive
+    assert!(std::fs::read_dir(sb.dest()).unwrap().next().is_none());
+}
+
+#[tokio::test]
 async fn several_items_at_the_root_get_a_folder_named_after_the_archive() {
     let sb = Sandbox::new();
     files(&sb, &[("a.txt", "a"), ("dir/b.txt", "b")]);
@@ -428,6 +453,35 @@ async fn a_selection_writes_only_the_chosen_entries_relative_to_the_folder_shown
     .unwrap();
     assert_eq!(tree(&sb.dest()), ["sub/b.txt"]);
     assert_eq!(read(sb.dest().join("sub/b.txt")), "root decoy");
+}
+
+#[tokio::test]
+async fn what_lands_is_the_first_folder_of_each_path() {
+    let sb = Sandbox::new();
+    files(
+        &sb,
+        &[
+            ("src/a.txt", "a"),
+            ("src/dir/b.txt", "b"),
+            ("src/dir/c.txt", "c"),
+        ],
+    );
+    archive_files(&sb, "../in/land.zip", &["src"]);
+    let archive = open(&sb, "land.zip").await;
+    let tree = &archive.tree;
+    let names = |ids: Vec<NodeId>| -> Vec<String> {
+        ids.into_iter()
+            .map(|id| tree.node(id).name.to_string())
+            .collect()
+    };
+
+    // a folder's own list: the rows themselves
+    let rows = entries(&archive, "src", &["a.txt", "dir"]);
+    assert_eq!(names(landing(tree, &rows)), ["a.txt", "dir"]);
+    // search results under `src`: `dir` once, for both of its files
+    let found = entries(&archive, "src", &["dir/b.txt", "dir/c.txt", "a.txt"]);
+    assert_eq!(names(landing(tree, &found)), ["a.txt", "dir"]);
+    assert_eq!(names(landing(tree, &Selection::All)), ["src"]);
 }
 
 #[tokio::test]

@@ -1,12 +1,14 @@
-import { useEffect, useReducer } from "react";
+import { useCallback, useEffect, useReducer } from "react";
 import { commands, inTauri, useRustEvent } from "../ipc";
 import { asAppError } from "../ipc/errors";
-import { type ArchiveState, archiveReducer, initialArchiveState } from "./archiveMachine";
+import { type ArchiveState, archiveReducer, initialArchiveState, nextOf } from "./archiveMachine";
 
 export interface ArchiveHandle {
   state: ArchiveState;
   /** Sends a password for a locked archive. Rust answers with `opened`, or the form asks again. */
   unlock: (password: string) => void;
+  /** Puts away the card about an archive that did not open. */
+  dismissNext: () => void;
 }
 
 /**
@@ -34,5 +36,11 @@ export function useArchive(): ArchiveHandle {
     });
   };
 
-  return { state, unlock };
+  const nextSession = nextOf(state)?.session ?? null;
+  // stable while the card is the same: its timer depends on it
+  const dismissNext = useCallback(() => {
+    if (nextSession !== null) dispatch({ kind: "dismissNext", session: nextSession });
+  }, [nextSession]);
+
+  return { state, unlock, dismissNext };
 }

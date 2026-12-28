@@ -2,7 +2,8 @@
 //!
 //! Every run:
 //! - clears the environment and sets a UTF-8 locale (a Finder-launched app has none);
-//! - writes the password, if any, as one stdin line, then **always closes stdin**,
+//! - writes the password, if any, as a stdin line (twice when rewriting a 7z
+//!   whose names are hidden), then **always closes stdin**,
 //!   so an unexpected prompt fails at once instead of hanging (docs/engine.md);
 //! - reads stdout and stderr concurrently, parsing `-bsp1` progress on the fly;
 //! - can be cancelled: the process (and the other end of a pipeline) is
@@ -47,6 +48,12 @@ pub struct RunOptions<'a> {
     /// writes an archive to its stdout: how tarballs are compressed. Its
     /// `-bsp2` progress, on stderr, is the one reported. No password then.
     pub produced_by: Option<&'a [OsString]>,
+    /// Run from this folder: names given relative to it are stored as given
+    /// (adding to an archive).
+    pub cwd: Option<&'a Path>,
+    /// Write the password line this many times (0 counts as 1): a 7z whose
+    /// names are hidden asks once to be read, and once more to be rewritten.
+    pub password_lines: usize,
 }
 
 #[derive(Debug)]
@@ -162,6 +169,9 @@ impl Engine {
         let io = |e: std::io::Error| AppError::io("7zz", e);
         let mut cmd = self.command();
         cmd.args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
+        if let Some(dir) = opts.cwd {
+            cmd.current_dir(dir);
+        }
 
         let mut outer: Option<Child> = None;
         let upstream = match (opts.piped_from, opts.produced_by) {
@@ -210,11 +220,14 @@ impl Engine {
         if let Some(mut stdin) = child.stdin.take() {
             if let Some(password) = opts.password {
                 let line = password.stdin_line();
-                // 7zz may exit before reading (bad switches): not our failure to report
-                if let Err(e) = stdin.write_all(&line).await
-                    && e.kind() != std::io::ErrorKind::BrokenPipe
-                {
-                    return Err(io(e));
+                for _ in 0..opts.password_lines.max(1) {
+                    // 7zz may exit before reading (bad switches): not our failure to report
+                    if let Err(e) = stdin.write_all(&line).await {
+                        if e.kind() == std::io::ErrorKind::BrokenPipe {
+                            break;
+                        }
+                        return Err(io(e));
+                    }
                 }
             }
             drop(stdin); // always closed: a prompt can never wait for input

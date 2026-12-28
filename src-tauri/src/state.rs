@@ -5,6 +5,7 @@ use furozip_core::engine::Engine;
 use furozip_core::staging::Journal;
 use furozip_core::temp::PrivateTemp;
 
+use crate::add::Additions;
 use crate::create::Creations;
 use crate::jobs::Jobs;
 use crate::locales;
@@ -23,6 +24,8 @@ pub struct AppState {
     pub jobs: Jobs,
     /// Files and folders offered for a new archive.
     pub creations: Creations,
+    /// Files and folders offered to the open archive.
+    pub additions: Additions,
     /// Staging folders in use, swept at startup and at quit.
     pub journal: Journal,
     /// The update offered, downloading or installed.

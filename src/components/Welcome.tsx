@@ -19,6 +19,9 @@ export function Welcome() {
           <button type="button" className="secondary" onClick={() => void commands.pickSources()}>
             {t("welcome.create")}
           </button>
+          <button type="button" className="secondary" onClick={() => void commands.offerEmptyArchive()}>
+            {t("welcome.createEmpty")}
+          </button>
         </div>
       )}
     </section>

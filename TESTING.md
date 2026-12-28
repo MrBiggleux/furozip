@@ -5,6 +5,21 @@ holds what needs a person, a real Mac, a Linux desktop or another machine. It
 grows with each development step; every acceptance criterion ends up either here
 or in a test.
 
+## Files for the checks
+
+`tests/prepare.sh` makes the files and archives a step needs, in
+`~/Desktop/furozip-tests/fz<step>`. For one step:
+
+```bash
+tests/prepare.sh 17
+```
+
+Without a number it makes them all (`tests/README.md` lists what each folder holds).
+Running it again puts a step's folder back as it was. The protected archives all open
+with `zq-furozip-6`. In the steps below, `fz17/…` stands for
+`~/Desktop/furozip-tests/fz17/…`. Steps 1 to 3, 9, 10, 12 and 14 have no folder of
+their own: where they need an archive, take those of steps 4 to 7.
+
 ## Step 1: engine validation (macOS, Apple Silicon)
 
 - [ ] `scripts/fetch-7zz.sh` downloads 7-Zip 26.06, verifies both digests and
@@ -66,9 +81,8 @@ Cmd-Q (marker file gone) and at the next launch after the process was killed.
 
 ## Step 4: opening and browsing (macOS)
 
-Make the test archives once:
-`cargo run --release -p furozip-core --example gen_fixtures -- ~/Desktop/furozip-fixtures`
-(`100k-nested.zip`: 100 folders of 1 000 files; `100k-flat.7z`: 100 000 files in one folder).
+Files: `tests/prepare.sh 4` (`100k-nested.zip`: 100 folders of 1 000 files;
+`100k-flat.7z`: 100 000 files in one folder).
 
 - [ ] Fichier › Ouvrir… (⌘O) and the welcome button show the open panel; Cancel does
       nothing.
@@ -81,31 +95,26 @@ Make the test archives once:
       typing, Escape in the search field, Tab between toolbar and list.
 - [ ] Search "0999 ete" at the root: 100 results with the Dossier column, accents and
       case ignored; inside a folder, only that folder is searched.
-- [ ] Drag an archive over the window: the « Déposez pour ouvrir » frame; dropping opens
-      it. Dropping a non-archive shows « Impossible d’ouvrir … » with a reason.
-- [ ] Open another archive while one is shown: it replaces it.
-- [ ] Your own archives: ZIP from the Finder, old Windows ZIP with accents, 7z, RAR,
-      TAR.GZ, ISO, DMG. Names, sizes and dates match what the Finder or 7-Zip show.
-- [ ] A 7z with hidden names shows « … est protégée »; a ZIP with a password but
-      visible names opens, with a lock on encrypted files.
+- [ ] Drag an archive over the window: the « Ouvrir » zone; dropping opens it. With
+      nothing open, dropping `note.txt` on it shows « Impossible d’ouvrir … » with a reason.
+- [ ] Open another archive while one is shown: it replaces it once read.
+- [ ] With an archive open, inside a folder and with a selection, drop `note.txt` on
+      « Ouvrir » (or choose it with ⌘O): a card « Impossible d’ouvrir « note.txt » » in the
+      corner, gone after ten seconds or with « Fermer ». The folder, the selection and the
+      scroll position have not moved. Same over the password form of `Hidden.7z`, half
+      typed: the form stays.
+- [ ] `Photos.zip` (from the Finder), `ancien-windows.zip` (accents from 2003), `Photos.7z`,
+      `exemple.rar`, `Photos.tar.gz`, `Photos.iso`, `Photos.dmg`, then your own archives:
+      names, sizes and dates match what the Finder or 7-Zip show.
+- [ ] `Hidden.7z` shows « … est protégée »; `Content.zip` opens, with a lock on encrypted
+      files.
 - [ ] Double-click in the Finder (needs a bundle: `npx tauri build --debug --bundles app`,
       then the app in `target/debug/bundle/macos`): Open With lists Furozip for .zip,
       .7z, .rar, .tar.gz…; for .dmg and .iso it is offered but never the default.
 
 ## Step 5: extraction (macOS)
 
-Archives for these checks, made in an empty folder with a sibling `outside/` folder that
-must stay empty:
-
-```bash
-mkdir -p ~/Desktop/fz5/outside && cd ~/Desktop/fz5
-mkdir -p Projet/docs/sub && echo readme > Projet/docs/readme.txt && echo b > Projet/docs/sub/b.txt && echo root > Projet/root.txt
-(cd Projet && zip -qr ../Projet.zip .)          # several items at the root
-echo evil > ../evil.txt && tar -cPf evil-dotdot.tar ../evil.txt && rm ../evil.txt
-ln -s ../../outside escape && tar -cf evil-link.tar escape && rm escape
-head -c 100000000 /dev/urandom | base64 > big.txt
-~/Repositories/furozip/src-tauri/binaries/7zz-aarch64-apple-darwin a -m0=PPMd -mx9 -mmt=1 Big.7z big.txt && rm big.txt
-```
+Files: `tests/prepare.sh 5`. The `outside/` folder must stay empty.
 
 - [ ] `Projet.zip`, Extract (no selection) → the « Extraire vers » panel opens in the
       archive's folder; the result is a folder `Projet` holding `docs/` and `root.txt`.
@@ -136,21 +145,9 @@ head -c 100000000 /dev/urandom | base64 > big.txt
 
 ## Step 6: protected archives (macOS)
 
-Archives for these checks; the password is typed at 7zz's prompt, never on the command
-line:
-
-```bash
-alias 7zz=~/Repositories/furozip/src-tauri/binaries/7zz-aarch64-apple-darwin
-mkdir -p ~/Desktop/fz6/src/docs && cd ~/Desktop/fz6
-echo hello > src/docs/a.txt && echo world > src/b.txt && echo plain > plain.txt
-7zz a -p -mhe=on Hidden.7z ./src/*           # names hidden
-7zz a -p Content.7z ./src/*                  # names visible, content encrypted
-7zz a -p -mem=AES256 Aes.zip ./src/*         # ZIP AES-256
-7zz a -p Weak.zip ./src/*                    # ZIP ZipCrypto
-7zz a Mixed.zip plain.txt && 7zz a -p Mixed.zip ./src/b.txt   # one plain, one encrypted
-head -c 100000000 /dev/urandom | base64 > big.txt
-7zz a -p -m0=PPMd -mx9 -mmt=1 Slow.7z big.txt && rm big.txt    # use zq-furozip-6
-```
+Files: `tests/prepare.sh 6`. `Hidden.7z`: names hidden; `Content.7z`: names visible,
+content encrypted; `Aes.zip`: AES-256; `Weak.zip`: ZipCrypto; `Mixed.zip`: `plain.txt`
+plain, `b.txt` encrypted; `Slow.7z`: long to extract.
 
 - [ ] `Hidden.7z`: « … est protégée », the field has the focus, no name is visible anywhere
       (window, title, status bar). A wrong password: « Mot de passe incorrect ou archive
@@ -177,19 +174,7 @@ head -c 100000000 /dev/urandom | base64 > big.txt
 
 ## Step 6 bis: panels (macOS)
 
-A sample with images, text and folders, and the same encrypted:
-
-```bash
-alias 7zz=~/Repositories/furozip/src-tauri/binaries/7zz-aarch64-apple-darwin
-mkdir -p ~/Desktop/fz6b/Projet/{docs/Été,images,code} && cd ~/Desktop/fz6b
-cp /System/Library/Desktop\ Pictures/*.heic Projet/images/ 2>/dev/null; sips -s format png \
-  /System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericFolderIcon.icns \
-  --out Projet/images/folder.png >/dev/null
-printf '# Projet\n\nUne archive d’essai.\n' > Projet/README.md
-yes 'ligne accentuée' | head -n 30000 > Projet/docs/Été/notes.txt
-cp /bin/ls Projet/code/ls && cp ~/Repositories/furozip/src/App.tsx Projet/code/
-7zz a Panels.zip Projet && 7zz a -p Locked.7z Projet
-```
+Files: `tests/prepare.sh 6b` (`Panels.zip`, and the same encrypted, `Locked.7z`).
 
 - [ ] `Panels.zip`: three panels. Left, the folder tree with the archive at the top; right,
       the inspector describes the archive (« Archive ZIP », contents, size, compressed).
@@ -198,8 +183,8 @@ cp /bin/ls Projet/code/ls && cp ~/Repositories/furozip/src/App.tsx Projet/code/
       down to it and highlights it. A folder without subfolders has no triangle.
 - [ ] The tree from the keyboard (click it or Tab to it): ↑ ↓, → expands then goes to the
       first child, ← collapses then goes to the parent, Home / End, Return opens.
-- [ ] Select `folder.png`: its preview and « N × N pixels »; a `.heic` wallpaper too (one
-      over 32 MB says « Trop volumineux pour un aperçu (plus de 33,6 Mo) »). Hold ↓
+- [ ] Select `transparent.png`: its preview and « 512 × 512 pixels »; `photo.heic` too.
+      `trop-lourde.jpg` says « Trop volumineux pour un aperçu (plus de 33,6 Mo) ». Hold ↓
       through `images`: the previews follow without piling up.
 - [ ] `README.md` and `App.tsx`: text preview, selectable and copyable. `notes.txt`: the
       beginning, then « Seul le début du fichier est affiché ». `code/ls`: no preview.
@@ -221,18 +206,8 @@ cp /bin/ls Projet/code/ls && cp ~/Repositories/furozip/src/App.tsx Projet/code/
 
 ## Step 7: creating archives (macOS)
 
-A folder with accented names, Finder litter and a link:
-
-```bash
-mkdir -p ~/Desktop/fz7/Vacances/Été && cd ~/Desktop/fz7
-printf 'crème brûlée\n' > Vacances/Été/recette.txt
-cp /System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericFolderIcon.icns Vacances/
-mkfile -n 200m Vacances/gros.bin
-touch Vacances/.DS_Store Vacances/._gros.bin
-mkdir -p Vacances/__MACOSX && touch Vacances/__MACOSX/._gros.bin
-ln -s Été/recette.txt Vacances/lien.txt
-printf 'un\n' > Note.txt
-```
+Files: `tests/prepare.sh 7`: a folder `Vacances` with accented names, Finder litter and
+a link, and `Note.txt`.
 
 - [ ] Fichier › Nouvelle archive… (⌘N): the panel lets you choose files **and** folders.
       Choose `Vacances`: the form opens, named « Vacances », to be saved in « fz7 », ZIP.
@@ -261,7 +236,10 @@ printf 'un\n' > Note.txt
       there.
 - [ ] Drag `Note.txt` over the window: two zones, « Ouvrir » and « Compresser dans une
       nouvelle archive », the one under the pointer lights up. Drop right: the form. Drop
-      left: Furozip tries to open it (and says it is not an archive).
+      left: Furozip tries to open it (and says it is not an archive, see step 4).
+- [ ] The zone that lights up is the one under the pointer, in a small window at the left
+      of the screen, then at the right, then full screen; on a Retina screen and on an
+      external one. Outside the window, none is shown.
 - [ ] Drag `Vacances` or two files: one zone, « Compresser… ». Drop: the form lists them.
 - [ ] Choose `Note.txt`, delete it in the Finder, then « Créer »: « Ces éléments n’ont pas
       pu être lus : Note.txt. Aucune archive n’a été écrite. », the form stays open.
@@ -276,14 +254,7 @@ printf 'un\n' > Note.txt
 
 ## Step 8: furoshiki, file types and polish (macOS)
 
-A sample with one file of each kind:
-
-```bash
-mkdir -p ~/Desktop/fz8/Types/Dossier && cd ~/Desktop/fz8/Types
-for f in photo.jpg film.mov chanson.mp3 rapport.pdf notes.txt lettre.docx budget.xlsx \
-  slides.key App.tsx sauvegarde.zip installeur.dmg police.otf outil.exe README; do printf x > "$f"; done
-ln -s notes.txt lien.txt && cd .. && ditto -c -k --keepParent Types Types.zip
-```
+Files: `tests/prepare.sh 8`, one file of each kind.
 
 - [ ] `Types.zip`: each file has its coloured icon (image green, video purple, audio pink,
       PDF red, text grey-blue, document blue, spreadsheet green, slides orange, code indigo,
@@ -292,7 +263,7 @@ ln -s notes.txt lien.txt && cd .. && ditto -c -k --keepParent Types Types.zip
       archive itself with the archive icon.
 - [ ] Select a row with the list focused: its icon turns white with the text. Dark theme:
       the colours stay readable.
-- [ ] Open a large archive (a few hundred MB): while it is read, the tied bundle breathes
+- [ ] Open a large archive (`fz4/100k-flat.7z`): while it is read, the tied bundle breathes
       under « Lecture de … ». Then the bundle unties, its four corners open, the contents
       appear, the cloth fades and the list is there (about 0.8 s). Clicking or typing
       during the animation already works on the list.
@@ -388,17 +359,8 @@ image must come from a browser:
 
 ## Step 11: view modes (macOS)
 
-A sample with images, other files and a long name:
-
-```bash
-mkdir -p ~/Desktop/fz11/Vues/Photos ~/Desktop/fz11/Vues/Docs && cd ~/Desktop/fz11/Vues
-printf x > Photos/fausse-image.jpg
-for f in rapport.pdf notes.txt budget.xlsx "un nom de fichier vraiment très long pour voir la coupure.txt"; do printf x > "Docs/$f"; done
-cd .. && ditto -c -k --keepParent Vues Vues.zip && 7zz a -ms=on Vues.7z Vues >/dev/null
-```
-
-Before the last line, copy a dozen of your own photos (JPEG, PNG, HEIC, one over 8 MB) into
-`Photos`. `7zz` is any 7-Zip; `target/debug/bundle/macos/Furozip.app/Contents/MacOS/7zz` works.
+Files: `tests/prepare.sh 11` (`Vues.zip` and `Vues.7z`). To see real photos, add some to
+`fz11/Vues/Photos` and create the archive again with Furozip.
 
 - [ ] The path bar shows « Détails · Liste · Compacte · Grille » on the right; the current one
       is raised. The View menu has the same four, with ⌘1 to ⌘4 and a check mark.
@@ -406,13 +368,13 @@ Before the last line, copy a dozen of your own photos (JPEG, PNG, HEIC, one over
       icons and names in as many columns as fit; resize the window or a panel and the columns
       follow. Grille: large icons, names on up to two lines (the long name ends with « … »).
 - [ ] Grille, in `Photos`: each image shows its thumbnail after a moment, the rest keep their
-      icon; `fausse-image.jpg` and the photo over 8 MB keep the image icon (the inspector still
+      icon; `fausse-image.jpg` and `plus-de-8-Mo.jpg` keep the image icon (the inspector still
       previews the big one). A transparent PNG shows on a checkerboard.
 - [ ] The same in `Vues.7z` (one solid block): thumbnails come, a bit more slowly. Go to another
       folder while they load: the app stays responsive, and `ps -ax | grep 7zz` shows none
       left a few seconds later.
-- [ ] A protected archive with hidden names, after the password: thumbnails appear. An archive
-      whose files are encrypted but names visible, before any password: icons only, with a
+- [ ] `Hidden.7z`, after the password: thumbnails appear. `Content.zip` (encrypted, names
+      visible), before any password: icons only, with a
       lock; after « Extraire » asked for the password, reopening the folder shows them.
 - [ ] Keyboard in Compacte and Grille: ← → move by one, ↑ ↓ by a line, ⇧ extends, ⌘A, Return
       opens, ⌘↑ goes up, Escape clears. A click between the tiles clears the selection.
@@ -463,24 +425,25 @@ right-click menu until the next login:
 killall Finder
 ```
 
+Files: `tests/prepare.sh 13`.
+
 `pbs -dump | grep -A12 furozip` shows what macOS registered: the three services,
 with their names in the system's language.
 
-- [ ] Right-click a few files and a folder in the Finder › Services (or « Actions
+- [ ] Right-click the content of `À compresser` in the Finder › Services (or « Actions
       rapides » › « Personnaliser… » if the submenu is hidden): « Compresser avec
       Furozip ». Furozip comes to the front with the creation form, the selection
       listed, the archive to be saved next to it. Same with Furozip not running.
-- [ ] On a `.zip` holding several files: « Extraire ici avec Furozip ». A folder named
+- [ ] On `Photos.zip` (several files): « Extraire ici avec Furozip ». A folder named
       after the archive appears next to it (« Photos 2 » if « Photos » exists) with
       the files; the job card shows the progress.
-- [ ] On a `.zip` holding a single folder: the folder appears next to the archive, not
+- [ ] On `Seul.zip` (a single folder): the folder appears next to the archive, not
       inside another one. Extract it again: the conflict dialog asks.
-- [ ] On a `.7z`, a `.rar` and a `.tar.gz`: the two « Extraire » services are there too.
+- [ ] On `Photos.7z`, `exemple.rar` and `Photos.tar.gz`: the two « Extraire » services are there too.
       (If one is missing, its type is unknown to macOS: note which.)
 - [ ] « Extraire avec Furozip… » asks where with the folder panel.
-- [ ] A 7z with hidden names: the window asks for the password, then extracts.
-      Content-only encryption: the password dialog appears, then it extracts.
-- [ ] An archive with an unsafe entry: it opens with the warning, nothing extracted.
+- [ ] `Hidden.7z`: the window asks for the password, then extracts. `Content.7z`: the password dialog appears, then it extracts.
+- [ ] `evil-link.tar`, with « Extraire ici » where offered: it opens with the warning, nothing extracted.
 - [ ] System language in English, then French: the service names follow.
 - [ ] Réglages Système › Clavier › Raccourcis clavier › Services › Fichiers et dossiers:
       the three Furozip services are listed and checked.
@@ -516,16 +479,8 @@ a draft release or of a CI run's « Artifacts ».
 
 ## Step 15: macOS files (macOS)
 
-A ZIP as the Finder writes it, with its `__MACOSX` folder:
-
-```bash
-mkdir -p ~/Desktop/fz15 && cd ~/Desktop/fz15
-mkdir Photos && printf 'a\n' > Photos/a.txt && xattr -w com.example.note x Photos/a.txt
-ditto -c -k --sequesterRsrc --keepParent Photos Photos.zip
-rm -r Photos && zipinfo -1 Photos.zip
-```
-
-`zipinfo` lists `__MACOSX/Photos/._a.txt` next to `Photos/a.txt`.
+Files: `tests/prepare.sh 15`: a ZIP as the Finder writes it, with its `__MACOSX` folder.
+`zipinfo -1 Photos.zip` lists `__MACOSX/Photos/._a.txt` next to `Photos/a.txt`.
 
 - [ ] Open `Photos.zip`: only `Photos` at the root, `a.txt` inside; the sidebar has no
       `__MACOSX`; searching « a.txt » finds one item.
@@ -538,6 +493,76 @@ rm -r Photos && zipinfo -1 Photos.zip
 - [ ] Shown, « Extraire ici »: a « Photos 2 » folder holds `Photos` and `__MACOSX`, with
       no third « Photos » folder in between.
 - [ ] Quit and relaunch: the choice is kept.
+
+## Step 16: dragging to the Finder (macOS)
+
+Files: `tests/prepare.sh 16`. Open `Vacances.zip` (`Été/recette.txt`, `plage.jpg`,
+`lien.txt`) next to a Finder window on the empty folder `Arrivée`.
+
+- [ ] Drag `recette.txt` from the list to `Arrivée`: its icon follows the pointer; on the
+      drop, a job card « Extraction vers « Arrivée » » and the file appears, identical to
+      the original. The card has no « Afficher dans le Finder ».
+- [ ] Drag the folder `Été`: the folder lands with its content.
+- [ ] Select three rows (⌘-click), press one of them and drag: the three land. Press a
+      selected row and release without moving: only that row stays selected.
+- [ ] `big.txt` from `Big.7z`: the Finder waits for it; the card shows the progress;
+      « Annuler » leaves nothing in `Arrivée`.
+- [ ] Drag `recette.txt` again onto `Arrivée`: Furozip asks about the conflict.
+- [ ] Drop on the Desktop, on a folder in the Finder's sidebar, in a Mail message: the
+      files arrive. Drop back on Furozip's own window or press Escape mid-drag:
+      nothing happens, the icons fly back, the window still responds to clicks.
+- [ ] Search « recette », drag the result: `Été/recette.txt` lands, in its folder (as
+      « Extraire la sélection » does from a search).
+- [ ] Tiles views (⌘3, ⌘4): the same drags work.
+- [ ] An archive downloaded with Safari: the dragged file is quarantined
+      (`xattr -p com.apple.quarantine`).
+- [ ] `Protégée.7z`, password not given yet: the drag asks for the
+      password, then a new drag extracts.
+
+## Step 17: empty archives and adding files (macOS)
+
+Files: `tests/prepare.sh 17`. The archives are in `fz17`, the files to add in
+`fz17/Ajouts`.
+
+- [ ] Fichier › Nouvelle archive vide… (⌥⌘N), with nothing open: the form proposes
+      « Nouvelle archive » on the Desktop, ZIP, 7z or TAR only, no level and no
+      password. « Créer »: the archive opens at once, empty, without the unwrapping.
+- [ ] The same from the welcome screen's third button, and with an archive open: the
+      form proposes that archive's folder.
+- [ ] In the empty archive, drag `note.txt` from the Finder: three zones « Ouvrir »,
+      « Ajouter dans ce dossier », « Compresser… »; the one under the
+      pointer lights up, whatever the size and place of the window. Drop on the middle one. A card
+      « Ajout dans « Nouvelle archive.zip » », then the list shows `note.txt`, and
+      « 1 élément ajouté… ». No « Afficher dans le Finder ».
+- [ ] With this archive open, drop `photo.jpg` on « Ouvrir »: a card « Impossible
+      d’ouvrir « photo.jpg » », the archive stays.
+- [ ] Drag two files: two zones only (« Ajouter », « Compresser »).
+- [ ] Open `Vacances.zip`, go into `Été`, toolbar « Ajouter » (⇧⌘A): choose
+      `photo.jpg` and `Album`. The list comes back in `Été`, both there; the other
+      folders untouched; `unzip -l` lists `Été/Album/…` and
+      `Été/photo.jpg`.
+- [ ] Add `note.txt` into `Été` while the root also holds one (add `racine/note.txt`
+      to the root first): the root's `note.txt` keeps its content.
+- [ ] Add `recette.txt` into `Été`: the conflict dialog says « Dans
+      l’archive » / « À ajouter ». « Garder les deux » gives `recette 2.txt`;
+      « Ignorer » changes nothing; « Remplacer » replaces it.
+- [ ] Add the folder `Été` at the root: « Remplacer » warns that the whole folder goes,
+      and the old `Été` is gone, the new one in its place.
+- [ ] `gros.bin` (200 MB): « Annuler » during the progress leaves `Vacances.zip`
+      byte for byte as it was (`shasum` before and after), and no staging folder
+      next to it.
+- [ ] `Aes.zip`, password not given yet: adding asks for the password,
+      then adds; the new entry is AES-encrypted (`7zz l -slt`: `Method = AES-256…`).
+      `Hidden.7z`: it opens with the password, the added file stays hidden
+      (`7zz l` without password lists nothing).
+- [ ] `Vacances.tar.gz` and `exemple.rar`: no « Ajouter » button, no « Ajouter » zone; ⇧⌘A does
+      nothing.
+- [ ] With `Vacances.zip` open, delete or rename it in the Finder, then add `note.txt`,
+      extract, drag a row out, double-click a file, select another image: each says that
+      « Vacances.zip » was moved, renamed or deleted, and no folder is left behind. The
+      list stays. (`tests/prepare.sh 17` brings it back.)
+- [ ] Drop the folder `avec-DS_Store`: only `visible.txt` is in it, even with Présentation ›
+      Afficher les fichiers macOS.
 
 ## Acceptance criteria (V1)
 

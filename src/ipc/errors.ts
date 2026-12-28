@@ -12,6 +12,8 @@ export function errorMessage(t: Translate, error: AppError, size: (bytes: number
       return t("error.wrongPasswordOrCorrupt");
     case "unreadable":
       return t("error.unreadable");
+    case "archiveMissing":
+      return t("error.archiveMissing", { name: error.name });
     case "unsupported":
       return t("error.unsupported");
     case "notEnoughSpace":

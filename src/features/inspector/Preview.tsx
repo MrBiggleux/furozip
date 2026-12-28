@@ -42,7 +42,8 @@ type Loading =
   | { status: "image"; url: string }
   | { status: "text"; text: string }
   | { status: "binary" }
-  | { status: "failed" };
+  /** `missing`: the archive itself is gone. */
+  | { status: "failed"; missing: boolean };
 
 function Loaded({
   session,
@@ -83,7 +84,8 @@ function Loaded({
       },
       (error: unknown) => {
         // a newer preview cancels this one: not a failure, nothing to show
-        if (live && asAppError(error).kind !== "cancelled") setState({ status: "failed" });
+        const { kind } = asAppError(error);
+        if (live && kind !== "cancelled") setState({ status: "failed", missing: kind === "archiveMissing" });
       },
     );
     return () => {
@@ -108,7 +110,7 @@ function Loaded({
             alt=""
             draggable={false}
             onLoad={(e) => setSize({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
-            onError={() => setState({ status: "failed" })}
+            onError={() => setState({ status: "failed", missing: false })}
           />
           {/* a vector drawing has no size in pixels of its own */}
           {size && mime !== "image/svg+xml" && <figcaption>{t("preview.dimensions", size)}</figcaption>}
@@ -127,7 +129,7 @@ function Loaded({
     case "binary":
       return <p className="preview-note">{t("preview.binary")}</p>;
     case "failed":
-      return <p className="preview-note">{t("preview.failed")}</p>;
+      return <p className="preview-note">{t(state.missing ? "preview.archiveMissing" : "preview.failed")}</p>;
     default: {
       const unhandled: never = state;
       return unhandled;

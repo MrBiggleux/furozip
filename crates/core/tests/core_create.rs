@@ -341,3 +341,27 @@ fn a_missing_source_is_refused_before_anything_runs() {
         })
     );
 }
+
+/// An empty archive, to fill later: only in a format that can take files.
+#[tokio::test]
+async fn an_empty_archive_opens_with_nothing_in_it() {
+    let sb = Sandbox::new();
+    for format in [Format::Zip, Format::SevenZip, Format::Tar] {
+        let path = make(&sb, &request(&sb, &[], format)).await.unwrap();
+        let opened = Archive::open(&engine(&sb), &path, None, None)
+            .await
+            .unwrap();
+        let Opened::Open(archive) = opened else {
+            panic!("{format:?} locked");
+        };
+        assert_eq!(
+            archive.tree.entries().iter().flatten().count(),
+            0,
+            "{format:?}"
+        );
+    }
+    assert!(matches!(
+        check(&request(&sb, &[], Format::TarGz)),
+        Err(AppError::Io { .. })
+    ));
+}

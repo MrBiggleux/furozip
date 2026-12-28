@@ -1,11 +1,12 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { type Dispatch, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useId, useRef } from "react";
+import { type Dispatch, type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from "react";
 import { EntryIcon } from "../../components/EntryIcon";
 import { LockIcon, SortArrow } from "../../components/Icons";
 import { type MessageKey, useT } from "../../i18n";
 import { useFormat } from "../../i18n/format";
 import type { NodeId, Row, Sort, SortKey, ViewInfo } from "../../ipc";
 import { navigate } from "./navigation";
+import { rowPress } from "./rowPress";
 import type { Selection, SelectionAction } from "./selection";
 import { useRowPages } from "./useRowPages";
 
@@ -41,6 +42,8 @@ interface Props {
   onOpenDir: (id: NodeId) => void;
   /** A file: open a read-only copy in its default app. */
   onOpenFile: (index: number) => void;
+  /** Rows dragged out of the window, as Rust's ranges. */
+  onDrag: (ranges: Array<[number, number]>) => void;
   onParent: () => void;
   footer: (selected: number) => ReactNode;
 }
@@ -61,6 +64,7 @@ export function FolderPane({
   dispatch,
   onOpenDir,
   onOpenFile,
+  onDrag,
   onParent,
   footer,
 }: Props) {
@@ -135,9 +139,7 @@ export function FolderPane({
     }
   };
 
-  const onRowMouseDown = (e: MouseEvent, index: number) => {
-    dispatch({ type: "click", index, toggle: e.metaKey || e.ctrlKey, extend: e.shiftKey });
-  };
+  const onRowMouseDown = rowPress(selection, dispatch, onDrag);
 
   const sortBy = (key: SortKey) => {
     if (key === sort.key) onSort({ key, descending: !sort.descending });

@@ -2,11 +2,17 @@
 import type { ItemInfo } from "./ItemInfo";
 
 /**
- * An item of the same name already exists where an extracted item goes.
- * Folders merge without asking; this is asked file by file.
+ * An item of the same name already exists where an extracted (or added)
+ * item goes. Extracting, folders merge without asking and this is asked file
+ * by file; adding, it is asked for each item added.
  */
 export type Conflict = { name: string, 
 /**
  * Name of the folder that holds both.
  */
-folder: string, existing: ItemInfo, incoming: ItemInfo, };
+folder: string, existing: ItemInfo, incoming: ItemInfo, 
+/**
+ * « Replace » replaces an existing folder whole (adding to an archive,
+ * as the Finder does), rather than being withheld from it (extracting).
+ */
+replacesFolders: boolean, };

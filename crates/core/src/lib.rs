@@ -28,5 +28,6 @@ pub mod secret;
 pub mod staging;
 pub mod temp;
 pub mod tree;
+pub mod update;
 
 pub use error::{AppError, Result};

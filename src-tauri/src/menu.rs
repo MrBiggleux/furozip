@@ -15,6 +15,8 @@ const CHECK_UPDATES: &str = "checkUpdates";
 const AUTO_UPDATE: &str = "autoUpdate";
 const OPEN: &str = "open";
 const NEW_ARCHIVE: &str = "newArchive";
+const NEW_EMPTY_ARCHIVE: &str = "newEmptyArchive";
+const ADD_FILES: &str = "addFiles";
 const EXTRACT_ALL: &str = "extractAll";
 const EXTRACT_SELECTION: &str = "extractSelection";
 const SIDEBAR: &str = "sidebar";
@@ -89,8 +91,23 @@ pub fn build<R: Runtime>(
                 true,
                 Some("CmdOrCtrl+N"),
             )?,
+            &MenuItem::with_id(
+                app,
+                NEW_EMPTY_ARCHIVE,
+                t("menu.newEmptyArchive"),
+                true,
+                Some("Alt+CmdOrCtrl+N"),
+            )?,
             &MenuItem::with_id(app, OPEN, t("menu.open"), true, Some("CmdOrCtrl+O"))?,
             &sep()?,
+            // ignored when no archive that takes files is open
+            &MenuItem::with_id(
+                app,
+                ADD_FILES,
+                t("menu.addFiles"),
+                true,
+                Some("Shift+CmdOrCtrl+A"),
+            )?,
             &MenuItem::with_id(
                 app,
                 EXTRACT_ALL,
@@ -289,6 +306,14 @@ pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
         }
         NEW_ARCHIVE => {
             crate::create::pick_sources(app);
+            return;
+        }
+        NEW_EMPTY_ARCHIVE => {
+            crate::create::offer_empty(app);
+            return;
+        }
+        ADD_FILES => {
+            crate::add::pick(app);
             return;
         }
         CHECK_UPDATES => {

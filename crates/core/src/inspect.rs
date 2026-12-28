@@ -312,6 +312,7 @@ impl Archive {
         limit: u64,
         exact: bool,
     ) -> Result<Vec<u8>> {
+        self.check_present()?;
         let name = self.tree.raw_path(id);
         let below = [name.as_slice(), b"/"].concat();
         let include = engine.list_file([name.as_slice()])?;

@@ -7,6 +7,7 @@ import { type AppError, type CreateOffer, type CreateOptions, commands, type For
 import { errorMessage } from "../../ipc/errors";
 import {
   compresses,
+  EMPTY_FORMATS,
   EXTENSIONS,
   emptyEntry,
   encrypts,
@@ -136,6 +137,10 @@ export function CreateDialog({ offer, busy, onCreate, onClose }: Props) {
     if (!sending) onClose();
   };
 
+  // Nothing offered: an empty archive, to add files to once open. Only the
+  // formats that take files; no level and no password, nothing to apply them to.
+  const empty = offer.items.length === 0;
+  const formats = empty ? EMPTY_FORMATS : FORMATS;
   const [first] = offer.items;
   const listed = offer.items.slice(0, LISTED).map((item) => item.name);
   const summary =
@@ -152,15 +157,19 @@ export function CreateDialog({ offer, busy, onCreate, onClose }: Props) {
             <CompressIcon width={22} height={22} />
           </div>
           <div>
-            <h1 id={ids.title}>{t("create.title")}</h1>
-            <p className="create-items">
-              {offer.items.length === 1 && first ? (
-                <ItemIcon item={first} />
-              ) : (
-                <span className="create-count">{format.plural("create.items", offer.items.length)}</span>
-              )}
-              <span className="create-summary">{summary}</span>
-            </p>
+            <h1 id={ids.title}>{t(empty ? "create.emptyTitle" : "create.title")}</h1>
+            {empty ? (
+              <p className="create-items">{t("create.emptyHint")}</p>
+            ) : (
+              <p className="create-items">
+                {offer.items.length === 1 && first ? (
+                  <ItemIcon item={first} />
+                ) : (
+                  <span className="create-count">{format.plural("create.items", offer.items.length)}</span>
+                )}
+                <span className="create-summary">{summary}</span>
+              </p>
+            )}
           </div>
         </header>
 
@@ -194,7 +203,7 @@ export function CreateDialog({ offer, busy, onCreate, onClose }: Props) {
           <span>{t("create.format")}</span>
           <fieldset className="create-formats">
             <legend className="visually-hidden">{t("create.format")}</legend>
-            {FORMATS.map((value) => (
+            {formats.map((value) => (
               <label key={value} className="segment">
                 <input
                   type="radio"
@@ -209,88 +218,92 @@ export function CreateDialog({ offer, busy, onCreate, onClose }: Props) {
           </fieldset>
           <p className="create-hint create-wide">{t(`create.hint.${form.format}` as MessageKey)}</p>
 
-          <label htmlFor={ids.level}>{t("create.level")}</label>
-          <select
-            id={ids.level}
-            value={form.level}
-            disabled={!compresses(form.format)}
-            onChange={(e) => change({ level: e.target.value as FormState["level"] })}
-          >
-            {LEVELS.map((value) => (
-              <option key={value} value={value}>
-                {t(`create.level.${value}` as MessageKey)}
-              </option>
-            ))}
-          </select>
+          {!empty && (
+            <>
+              <label htmlFor={ids.level}>{t("create.level")}</label>
+              <select
+                id={ids.level}
+                value={form.level}
+                disabled={!compresses(form.format)}
+                onChange={(e) => change({ level: e.target.value as FormState["level"] })}
+              >
+                {LEVELS.map((value) => (
+                  <option key={value} value={value}>
+                    {t(`create.level.${value}` as MessageKey)}
+                  </option>
+                ))}
+              </select>
 
-          <label className="create-check create-wide">
-            <input
-              type="checkbox"
-              checked={form.excludeMac}
-              onChange={(e) => change({ excludeMac: e.target.checked })}
-            />
-            <span>{t("create.excludeMac")}</span>
-          </label>
+              <label className="create-check create-wide">
+                <input
+                  type="checkbox"
+                  checked={form.excludeMac}
+                  onChange={(e) => change({ excludeMac: e.target.checked })}
+                />
+                <span>{t("create.excludeMac")}</span>
+              </label>
 
-          <label className="create-check create-wide">
-            <input
-              type="checkbox"
-              checked={protecting}
-              disabled={!encrypts(form.format)}
-              onChange={(e) => change({ protect: e.target.checked })}
-            />
-            <span>{t("create.protect")}</span>
-          </label>
+              <label className="create-check create-wide">
+                <input
+                  type="checkbox"
+                  checked={protecting}
+                  disabled={!encrypts(form.format)}
+                  onChange={(e) => change({ protect: e.target.checked })}
+                />
+                <span>{t("create.protect")}</span>
+              </label>
 
-          {!encrypts(form.format) && (
-            <p className="create-note create-wide">
-              {t("create.tarNoPassword")}{" "}
-              <button type="button" className="link" onClick={() => change({ format: "sevenZip", protect: true })}>
-                {t("create.useSevenZip")}
-              </button>
-            </p>
-          )}
-
-          {protecting && (
-            <div className="create-secret">
-              <label htmlFor={ids.password}>{t("create.password")}</label>
-              <input
-                ref={password}
-                id={ids.password}
-                type="password"
-                autoComplete="new-password"
-                autoCapitalize="off"
-                spellCheck={false}
-                aria-describedby={shown ? ids.message : undefined}
-                aria-invalid={shown === "create.problem.ascii" ? true : undefined}
-                onInput={readFields}
-              />
-              <label htmlFor={ids.confirmation}>{t("create.confirm")}</label>
-              <input
-                ref={confirmation}
-                id={ids.confirmation}
-                type="password"
-                autoComplete="new-password"
-                autoCapitalize="off"
-                spellCheck={false}
-                aria-describedby={shown ? ids.message : undefined}
-                aria-invalid={shown === "create.problem.mismatch" ? true : undefined}
-                onInput={readFields}
-              />
-              {form.format === "sevenZip" ? (
-                <label className="create-check create-wide">
-                  <input
-                    type="checkbox"
-                    checked={form.hideNames}
-                    onChange={(e) => change({ hideNames: e.target.checked })}
-                  />
-                  <span>{t("create.hideNames")}</span>
-                </label>
-              ) : (
-                <p className="create-note create-wide">{t("create.zipNames")}</p>
+              {!encrypts(form.format) && (
+                <p className="create-note create-wide">
+                  {t("create.tarNoPassword")}{" "}
+                  <button type="button" className="link" onClick={() => change({ format: "sevenZip", protect: true })}>
+                    {t("create.useSevenZip")}
+                  </button>
+                </p>
               )}
-              <p className="create-hint create-wide">{t("create.aes")}</p>
-            </div>
+
+              {protecting && (
+                <div className="create-secret">
+                  <label htmlFor={ids.password}>{t("create.password")}</label>
+                  <input
+                    ref={password}
+                    id={ids.password}
+                    type="password"
+                    autoComplete="new-password"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    aria-describedby={shown ? ids.message : undefined}
+                    aria-invalid={shown === "create.problem.ascii" ? true : undefined}
+                    onInput={readFields}
+                  />
+                  <label htmlFor={ids.confirmation}>{t("create.confirm")}</label>
+                  <input
+                    ref={confirmation}
+                    id={ids.confirmation}
+                    type="password"
+                    autoComplete="new-password"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    aria-describedby={shown ? ids.message : undefined}
+                    aria-invalid={shown === "create.problem.mismatch" ? true : undefined}
+                    onInput={readFields}
+                  />
+                  {form.format === "sevenZip" ? (
+                    <label className="create-check create-wide">
+                      <input
+                        type="checkbox"
+                        checked={form.hideNames}
+                        onChange={(e) => change({ hideNames: e.target.checked })}
+                      />
+                      <span>{t("create.hideNames")}</span>
+                    </label>
+                  ) : (
+                    <p className="create-note create-wide">{t("create.zipNames")}</p>
+                  )}
+                  <p className="create-hint create-wide">{t("create.aes")}</p>
+                </div>
+              )}
+            </>
           )}
         </div>
 

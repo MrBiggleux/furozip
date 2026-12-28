@@ -437,7 +437,7 @@ async fn missing_file_or_folder_is_reported_plainly() {
     let sb = Sandbox::new();
     let missing = open(&sb, "nope.zip", None).await;
     assert!(
-        matches!(&missing, Err(AppError::Io { op, detail }) if op == "open archive" && detail.contains("No such file")),
+        matches!(&missing, Err(AppError::ArchiveMissing { name }) if name == "nope.zip"),
         "{:?}",
         missing.err()
     );

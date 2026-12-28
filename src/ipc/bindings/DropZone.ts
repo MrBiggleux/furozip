@@ -3,4 +3,4 @@
 /**
  * Where a drop would land.
  */
-export type DropZone = "open" | "compress";
+export type DropZone = "open" | "add" | "compress";

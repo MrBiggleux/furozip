@@ -21,6 +21,7 @@ describe("errorMessage", () => {
     const errors: AppError[] = [
       { kind: "wrongPasswordOrCorrupt" },
       { kind: "unreadable", detail: "x" },
+      { kind: "archiveMissing", name: "a.zip" },
       { kind: "unsupported" },
       { kind: "notEnoughSpace", needed: 2, available: 1 },
       { kind: "unsafeEntries", entries: [] },

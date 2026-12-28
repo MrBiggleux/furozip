@@ -1034,9 +1034,12 @@ dependencies = [
 name = "furozip-finder"
 version = "0.2.0"
 dependencies = [
+ "block2",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "objc2-uniform-type-identifiers",
+ "raw-window-handle",
 ]
 
 [[package]]

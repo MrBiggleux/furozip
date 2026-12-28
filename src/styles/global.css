@@ -1458,12 +1458,19 @@ button.tool[aria-pressed="true"]:hover {
 
 /* ---------- Jobs: progress card and conflicts ---------- */
 
-.job {
+/* the corner of the window: one card above the other when two have something to say */
+.cards {
   position: absolute;
   z-index: 5;
   right: 14px;
   bottom: 36px;
+  display: grid;
+  gap: 10px;
   width: min(380px, calc(100% - 28px));
+}
+
+.job {
+  min-width: 0;
   padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -1955,6 +1962,13 @@ button.tool[aria-pressed="true"]:hover {
 
 .drop-split .drop-zone-active .drop-card {
   color: var(--accent);
+}
+
+/* three zones in a narrow window: the texts wrap, centred */
+.drop-split .drop-card span {
+  max-width: 22ch;
+  padding: 0 8px;
+  text-align: center;
 }
 
 /* ---------- Creating ---------- */

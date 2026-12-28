@@ -9,4 +9,8 @@ export type ArchiveSummary = { name: string, format: string, encryption: Encrypt
 /**
  * Listing entries (implicit folders not counted).
  */
-entries: number, totalSize: number, rootCount: number, unsafeEntries: Array<UnsafeEntry>, };
+entries: number, totalSize: number, rootCount: number, unsafeEntries: Array<UnsafeEntry>, 
+/**
+ * Files can be added to it ([`crate::update::updatable`]).
+ */
+updatable: boolean, };

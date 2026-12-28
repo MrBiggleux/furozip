@@ -16,6 +16,7 @@ import { LockIcon } from "../../components/Icons";
 import { useT } from "../../i18n";
 import type { NodeId, Row, ViewInfo } from "../../ipc";
 import { navigate } from "./navigation";
+import { rowPress } from "./rowPress";
 import type { Selection, SelectionAction } from "./selection";
 import { imageMime, type Thumbnail, type ThumbnailCache, thumbnailCache } from "./thumbnails";
 import { useRowPages } from "./useRowPages";
@@ -37,6 +38,8 @@ interface Props {
   dispatch: Dispatch<SelectionAction>;
   onOpenDir: (id: NodeId) => void;
   onOpenFile: (index: number) => void;
+  /** Tiles dragged out of the window, as Rust's ranges. */
+  onDrag: (ranges: Array<[number, number]>) => void;
   onParent: () => void;
   footer: (selected: number) => ReactNode;
 }
@@ -70,6 +73,7 @@ export function TilePane({
   dispatch,
   onOpenDir,
   onOpenFile,
+  onDrag,
   onParent,
   footer,
 }: Props) {
@@ -154,6 +158,8 @@ export function TilePane({
     }
   };
 
+  const onTileMouseDown = rowPress(selection, dispatch, onDrag);
+
   // a click between the tiles clears the selection, as in the Finder
   const onBackground = (e: MouseEvent) => {
     if (e.target === e.currentTarget) dispatch({ type: "clear" });
@@ -197,9 +203,7 @@ export function TilePane({
                     aria-selected={selected}
                     className={`tile${selected ? " selected" : ""}${selection.active === index ? " active" : ""}`}
                     title={row ? (row.location ? `${row.location}/${row.name}` : row.name) : undefined}
-                    onMouseDown={(e) =>
-                      dispatch({ type: "click", index, toggle: e.metaKey || e.ctrlKey, extend: e.shiftKey })
-                    }
+                    onMouseDown={(e) => onTileMouseDown(e, index)}
                     onDoubleClick={() => open(index)}
                   >
                     {row ? <TileContent row={row} mode={mode} thumbnails={thumbnails} /> : <span className="tile-placeholder" />}
