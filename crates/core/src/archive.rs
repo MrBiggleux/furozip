@@ -16,6 +16,7 @@ use crate::error::{AppError, Result};
 use crate::listing::{self, Cipher, EntryKind, Listing};
 use crate::safety::{self, UnsafeEntry};
 use crate::secret::Password;
+use crate::tar_headers::{self, Headers};
 use crate::tree::{NodeId, Tree};
 
 /// Single-stream codecs that commonly wrap a tar.
@@ -56,6 +57,8 @@ pub struct Archive {
     pub unsafe_entries: Vec<UnsafeEntry>,
     /// Exit-1 warnings from the listing, for logs.
     pub warning: Option<String>,
+    /// Whether 7zz agrees to change it: for a TAR.
+    pub headers: Headers,
     /// The file as it was when it was read: [`Archive::check_unchanged`].
     pub stamp: Stamp,
 }
@@ -197,6 +200,12 @@ impl Archive {
             }
         }
 
+        let headers = if listing.info.warned && format == "tar" {
+            let file = std::fs::File::open(path).map_err(|e| AppError::io("open archive", e))?;
+            tar_headers::inspect(std::io::BufReader::new(file))
+        } else {
+            Headers::Sound
+        };
         let encryption = encryption(&listing);
         let content_encrypted = listing.entries.iter().any(|e| e.encrypted);
         let mut tree = Tree::build(&listing, &fallback);
@@ -216,6 +225,7 @@ impl Archive {
             encryption,
             unsafe_entries,
             warning,
+            headers,
             stamp,
         })))
     }

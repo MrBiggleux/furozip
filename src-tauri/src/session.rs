@@ -904,6 +904,7 @@ mod tests {
             encryption: Encryption::None,
             unsafe_entries: Vec::new(),
             warning: None,
+            headers: Default::default(),
             stamp: Default::default(),
         }
     }

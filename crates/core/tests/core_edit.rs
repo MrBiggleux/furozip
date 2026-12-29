@@ -9,6 +9,7 @@ use std::collections::VecDeque;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use common::tar::{self, TarEntry};
 use common::{Input, Sandbox, run};
 use furozip_core::archive::{Archive, Opened};
 use furozip_core::edit::{Change, Request, check, edit};
@@ -16,8 +17,9 @@ use furozip_core::engine::{CancellationToken, Engine, Progress};
 use furozip_core::extract::{Conflict, ConflictChoice, Reporter, Resolution};
 use furozip_core::secret::Password;
 use furozip_core::staging::Journal;
+use furozip_core::tar_headers::Headers;
 use furozip_core::tree::{NodeId, Tree};
-use furozip_core::update::{self, Updated};
+use furozip_core::update::{self, Updated, updatable};
 use furozip_core::{AppError, Result};
 
 const FORMATS: [&str; 3] = ["zip", "7z", "tar"];
@@ -528,6 +530,75 @@ async fn paths_that_start_with_a_dot_or_a_slash() {
         changed(&sb, &archive, what).await,
         ["docs/", "docs/a.txt", "notes.txt", "sub/", "sub/x.txt"]
     );
+}
+
+/// The `tar` of macOS stores the attributes of nearly every file twice, once
+/// as raw bytes: 7zz reads such an archive with a warning (and exit 0), then
+/// answers `E_NOTIMPL` to any change.
+#[tokio::test]
+async fn tars_made_on_a_mac() {
+    const RAW: &[u8] = &[1, 2, 0, 0x9a, 0x10, 0xff, 0, 0, 7];
+    let encoded: (&str, &[u8]) = ("LIBARCHIVE.xattr.com.apple.provenance", b"AQIAmhD/AAAH");
+    let raw: (&str, &[u8]) = ("SCHILY.xattr.com.apple.provenance", RAW);
+    let time: (&str, &[u8]) = ("mtime", b"1700000000.25");
+    let entries = [
+        TarEntry::dir("./"),
+        TarEntry::dir("./docs/"),
+        TarEntry::file("./docs/été.txt", "accent"),
+        TarEntry::file("./notes.txt", vec![b'n'; 1500]),
+    ];
+    let sb = Sandbox::new();
+    let path = sb.input().join("mac.tar");
+    let restore = |records: &[(&str, &[u8])]| {
+        std::fs::write(&path, tar::write_with(&entries, records)).unwrap();
+    };
+    let changes: [(fn(&Tree) -> Change, &[&str]); 4] = [
+        (
+            |t| Change::Delete {
+                nodes: nodes(t, &["docs/été.txt"]),
+            },
+            &["docs/", "notes.txt"],
+        ),
+        (
+            |t| Change::Rename {
+                node: node(t, "docs"),
+                name: "Été".into(),
+            },
+            &["notes.txt", "Été/", "Été/été.txt"],
+        ),
+        (
+            |t| Change::Move {
+                nodes: nodes(t, &["notes.txt"]),
+                into: node(t, "docs"),
+            },
+            &["docs/", "docs/notes.txt", "docs/été.txt"],
+        ),
+        (
+            |_| Change::NewFolder {
+                into: NodeId::ROOT,
+                name: "neuf".into(),
+            },
+            &["docs/", "docs/été.txt", "neuf/", "notes.txt"],
+        ),
+    ];
+    for (what, after) in changes {
+        restore(&[time, encoded, raw]);
+        let archive = open(&sb, &path, None).await;
+        assert!(updatable(&archive));
+        assert_eq!(changed(&sb, &archive, what(&archive.tree)).await, after);
+        // read again: nothing left for 7zz to complain about
+        let archive = open(&sb, &path, None).await;
+        assert_eq!(archive.headers, Headers::Sound);
+    }
+    assert_eq!(content(&sb, &path, "notes.txt"), "n".repeat(1500));
+    assert_eq!(content(&sb, &path, "docs/été.txt"), "accent");
+
+    // stored as raw bytes only: they would be lost, so the archive is not touched
+    restore(&[raw]);
+    assert!(!updatable(&*open(&sb, &path, None).await));
+    // listed by 7zz under another name than its own
+    restore(&[("path", b"a much longer name.txt"), encoded, raw]);
+    assert!(!updatable(&*open(&sb, &path, None).await));
 }
 
 #[tokio::test]

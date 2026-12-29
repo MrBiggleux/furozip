@@ -14,8 +14,8 @@
 
 use std::collections::{BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, BufReader, BufWriter, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
@@ -28,6 +28,7 @@ use crate::listing::EntryKind;
 use crate::names;
 use crate::secret::Password;
 use crate::staging::{Journal, Staging};
+use crate::tar_headers::{self, Headers};
 use crate::tree::{NodeId, RowKind, Tree, path_key};
 
 /// Formats 7zz writes in place. A compressed tarball would be rewritten
@@ -40,6 +41,7 @@ pub fn updatable(archive: &Archive) -> bool {
     archive.access == Access::Direct
         && UPDATABLE.contains(&archive.format.as_str())
         && archive.warning.is_none()
+        && archive.headers != Headers::Damaged
 }
 
 /// How a change ended.
@@ -117,7 +119,14 @@ impl<'a> Rewrite<'a> {
         let staging = Staging::create(folder, journal).map_err(io_error)?;
         let name = archive.path.file_name().expect("an archive has a name");
         let copy = staging.path().join(name);
-        fs::copy(&archive.path, &copy).map_err(io_error)?;
+        if archive.headers == Headers::RawAttributes {
+            let tar = BufReader::new(File::open(&archive.path).map_err(io_error)?);
+            let mut out = BufWriter::new(File::create(&copy).map_err(io_error)?);
+            tar_headers::tidy(tar, &mut out).map_err(io_error)?;
+            out.flush().map_err(io_error)?;
+        } else {
+            fs::copy(&archive.path, &copy).map_err(io_error)?;
+        }
         let this = Rewrite {
             engine,
             archive,

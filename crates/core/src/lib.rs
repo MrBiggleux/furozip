@@ -30,6 +30,7 @@ mod rewrite;
 pub mod safety;
 pub mod secret;
 pub mod staging;
+pub mod tar_headers;
 pub mod temp;
 pub mod tree;
 pub mod update;

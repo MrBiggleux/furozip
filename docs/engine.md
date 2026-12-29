@@ -258,6 +258,14 @@ conditions of step 5 below.
 - **`./` paths.** `d docs` on a TAR made with `tar -cf x.tar .` answers « Everything is Ok »
   and deletes nothing: the stored path is `./docs`. Such paths are renamed first
   (`rn ./docs docs`), and absolute ones too.
+- **TARs made on a Mac.** macOS puts a binary attribute (`com.apple.provenance`) on nearly
+  every file, and its `tar` stores it twice in the PAX header: `LIBARCHIVE.xattr.…` in
+  base64 and `SCHILY.xattr.…` raw. A zero byte in the raw one makes 7zz drop the whole
+  header: `l` prints « WARNINGS: Headers Error » **with exit 0**, and `d`, `rn` and `a`
+  answer `E_NOTIMPL`. `tar_headers.rs` leaves the raw records out of the copy. An archive
+  where that would lose something (no base64 twin, or a PAX `path` that differs from the
+  plain name) is not updatable. ⚠️ When 7zz renames an entry, it drops its other PAX
+  attributes: with `./` paths, that is every entry.
 - **List files.** 7zz trims each line and drops surrounding quotes: a name that starts or
   ends with a space, a tab or a quote is written between quotes. A list file must be
   UTF-8 (exit 7 otherwise): raw legacy names (Linux) are passed as arguments after `--`.

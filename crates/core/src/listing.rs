@@ -20,6 +20,9 @@
 pub struct ArchiveInfo {
     /// `Type`: 7z, zip, tar, gzip, Rar5, Iso…
     pub format: String,
+    /// 7zz read it, but something in the headers is not right. It still
+    /// answers « OK » (exit 0), and may refuse to change the archive.
+    pub warned: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,6 +126,8 @@ pub fn parse(output: &[u8]) -> Result<Listing, ParseError> {
                     state = State::Entries;
                 } else if let Some((b"Type", value)) = split(line) {
                     info.format = String::from_utf8_lossy(value).into_owned();
+                } else if line == b"WARNINGS:" {
+                    info.warned = true;
                 }
             }
             State::Entries => {
