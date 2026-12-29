@@ -552,7 +552,8 @@ async fn tars_made_on_a_mac() {
     let restore = |records: &[(&str, &[u8])]| {
         std::fs::write(&path, tar::write_with(&entries, records)).unwrap();
     };
-    let changes: [(fn(&Tree) -> Change, &[&str]); 4] = [
+    type Case = (fn(&Tree) -> Change, &'static [&'static str]);
+    let changes: [Case; 4] = [
         (
             |t| Change::Delete {
                 nodes: nodes(t, &["docs/été.txt"]),
