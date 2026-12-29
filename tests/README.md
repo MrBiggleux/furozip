@@ -28,6 +28,7 @@ Furozip.app in Applications. Every protected archive opens with `zq-furozip-6`.
 | `fz15` | a ZIP with its `__MACOSX` folder (Mac only) |
 | `fz16` | archives to drag from, the empty folder `Arrivée` to drop on |
 | `fz17` | archives to add to, and in `Ajouts` the files to add |
+| `fz18` | the same small project as ZIP, 7z, TAR, TAR.GZ and encrypted 7z, to change |
 
 `files/` holds what the script cannot make: drawings standing in for photos, a RAR
 archive (7-Zip only reads that format) and a ZIP with names in code page 850, as

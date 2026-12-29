@@ -1,13 +1,63 @@
 import { useEffect } from "react";
 import { Furoshiki } from "../../components/Furoshiki";
 import { CheckIcon, WarningIcon } from "../../components/Icons";
-import { useT } from "../../i18n";
+import { type MessageKey, type PluralKey, type Translate, useT } from "../../i18n";
 import { useFormat } from "../../i18n/format";
 import { errorMessage } from "../../ipc/errors";
+import type { JobKind } from "../../state/jobMachine";
 import type { Jobs } from "../../state/useJobs";
 
-/** How long "cancelled" stays on screen: it needs no answer. */
-const CANCELLED_MS = 5000;
+/** How long a card that needs no answer stays on screen. */
+const SHORT_MS = 5000;
+
+/** What each kind of job says; `null`: the outcome is already on screen. */
+const TEXTS: Record<JobKind, { failed: MessageKey; cancelled: MessageKey; done: PluralKey | null }> = {
+  extract: { failed: "job.failed", cancelled: "job.cancelled", done: "job.done" },
+  drag: { failed: "job.failed", cancelled: "job.cancelled", done: "job.done" },
+  open: { failed: "job.openFailed", cancelled: "job.cancelled", done: null },
+  create: { failed: "job.createFailed", cancelled: "job.createCancelled", done: "job.done" },
+  add: { failed: "job.addFailed", cancelled: "job.addCancelled", done: "job.added" },
+  delete: { failed: "job.deleteFailed", cancelled: "job.editCancelled", done: "job.deleted" },
+  rename: { failed: "job.renameFailed", cancelled: "job.editCancelled", done: null },
+  newFolder: { failed: "job.newFolderFailed", cancelled: "job.editCancelled", done: null },
+  paste: { failed: "job.pasteFailed", cancelled: "job.editCancelled", done: "job.pasted" },
+  copy: { failed: "job.copyFailed", cancelled: "job.copyCancelled", done: "job.copied" },
+};
+
+/** While it runs. `name`: what Rust named — a folder, a file, or nothing when there are several. */
+function runningTitle(t: Translate, kind: JobKind, name: string): string {
+  switch (kind) {
+    case "open":
+      return t("job.opening", { name });
+    case "create":
+      return t("job.creating", { name });
+    case "add":
+    case "paste":
+      return t("job.adding", { folder: name });
+    case "delete":
+      return name === "" ? t("job.deletingMany") : t("job.deleting", { name });
+    case "rename":
+      return t("job.renaming", { name });
+    case "newFolder":
+      return t("job.makingFolder", { name });
+    case "copy":
+      return name === "" ? t("job.copyingMany") : t("job.copying", { name });
+    case "extract":
+    case "drag":
+      return t("job.extracting", { folder: name });
+    default: {
+      const unhandled: never = kind;
+      return unhandled;
+    }
+  }
+}
+
+/** Instant on a small archive: their card only shows if they take a while. */
+const DELAYED: ReadonlySet<JobKind> = new Set<JobKind>(["open", "delete", "rename", "newFolder", "paste", "copy"]);
+/** They rewrite the archive: 7zz names no file meanwhile. */
+const REWRITES: ReadonlySet<JobKind> = new Set<JobKind>(["delete", "rename", "newFolder", "paste"]);
+/** What they did can be looked at in the Finder. */
+const REVEALS: ReadonlySet<JobKind> = new Set<JobKind>(["extract", "create"]);
 
 /**
  * A card at the bottom of the window: progress while a job runs, then how it
@@ -18,17 +68,20 @@ export function JobPanel({ jobs }: { jobs: Jobs }) {
   const format = useFormat();
   const { state, dismiss } = jobs;
 
-  // the file is open in its app: nothing left to say
-  const openedFile = state.status === "done" && state.kind === "open";
+  // the file is open in its app, the new name is in the list: nothing left to say
+  const silent = state.status === "done" && TEXTS[state.kind].done === null;
   useEffect(() => {
-    if (openedFile) dismiss();
-  }, [openedFile, dismiss]);
+    if (silent) dismiss();
+  }, [silent, dismiss]);
 
+  const short =
+    state.status === "cancelled" ||
+    (state.status === "done" && (state.kind === "delete" || state.kind === "paste" || state.kind === "copy"));
   useEffect(() => {
-    if (state.status !== "cancelled") return;
-    const timer = window.setTimeout(dismiss, CANCELLED_MS);
+    if (!short) return;
+    const timer = window.setTimeout(dismiss, SHORT_MS);
     return () => window.clearTimeout(timer);
-  }, [state.status, dismiss]);
+  }, [short, dismiss]);
 
   switch (state.status) {
     case "idle":
@@ -37,17 +90,9 @@ export function JobPanel({ jobs }: { jobs: Jobs }) {
       return null;
     case "running":
     case "conflict": {
-      const title =
-        state.kind === "open"
-          ? t("job.opening", { name: state.destination })
-          : state.kind === "create"
-            ? t("job.creating", { name: state.destination })
-            : state.kind === "add"
-              ? t("job.adding", { folder: state.destination })
-              : t("job.extracting", { folder: state.destination });
+      const title = runningTitle(t, state.kind, state.destination);
       return (
-        // opening a small file is instant: the card only shows if it takes a while
-        <section className={`job${state.kind === "open" ? " job-delayed" : ""}`} aria-label={title}>
+        <section className={`job${DELAYED.has(state.kind) ? " job-delayed" : ""}`} aria-label={title}>
           <div className="job-head">
             {(state.kind === "create" || state.kind === "add") && (
               <Furoshiki mode="wrapped" size={14} breathe className="job-fz" />
@@ -62,23 +107,21 @@ export function JobPanel({ jobs }: { jobs: Jobs }) {
           ) : (
             <progress aria-label={title} max={100} value={state.percent} />
           )}
-          <p className="job-detail">{state.current ?? t("job.preparing")}</p>
+          <p className="job-detail">{state.current ?? t(REWRITES.has(state.kind) ? "job.rewriting" : "job.preparing")}</p>
         </section>
       );
     }
-    case "done":
-      if (state.kind === "open") return null;
+    case "done": {
+      const text = TEXTS[state.kind].done;
+      if (text === null) return null;
       return (
         <section className="job job-end" role="status">
           <CheckIcon className="job-icon job-ok" />
           <p className="job-summary">
-            {state.kind === "add"
-              ? format.plural("job.added", state.written, { folder: state.destination })
-              : format.plural("job.done", state.written)}
+            {format.plural(text, state.written, { folder: state.destination })}
             {state.skipped > 0 && ` · ${format.plural("job.skipped", state.skipped)}`}
           </p>
-          {/* dropped in a Finder window, or added to the archive shown: already on screen */}
-          {state.kind !== "drag" && state.kind !== "add" && (
+          {REVEALS.has(state.kind) && (
             <button type="button" className="secondary" onClick={jobs.reveal}>
               {t("job.reveal")}
             </button>
@@ -88,6 +131,7 @@ export function JobPanel({ jobs }: { jobs: Jobs }) {
           </button>
         </section>
       );
+    }
     case "created":
       return (
         <section className="job job-end job-created" role="status">
@@ -112,15 +156,7 @@ export function JobPanel({ jobs }: { jobs: Jobs }) {
         <section className="job job-end" role="alert">
           <WarningIcon className="job-icon job-error" />
           <div className="job-summary">
-            <strong>
-              {state.kind === "open"
-                ? t("job.openFailed", { name: state.destination ?? "" })
-                : state.kind === "create"
-                  ? t("job.createFailed")
-                  : state.kind === "add"
-                    ? t("job.addFailed")
-                    : t("job.failed")}
-            </strong>
+            <strong>{t(TEXTS[state.kind].failed, { name: state.destination ?? "" })}</strong>
             <p>{errorMessage(t, state.error, format.size)}</p>
           </div>
           <button type="button" onClick={dismiss}>
@@ -131,15 +167,7 @@ export function JobPanel({ jobs }: { jobs: Jobs }) {
     case "cancelled":
       return (
         <section className="job job-end" role="status">
-          <p className="job-summary">
-            {t(
-              state.kind === "create"
-                ? "job.createCancelled"
-                : state.kind === "add"
-                  ? "job.addCancelled"
-                  : "job.cancelled",
-            )}
-          </p>
+          <p className="job-summary">{t(TEXTS[state.kind].cancelled)}</p>
           <button type="button" onClick={dismiss}>
             {t("job.close")}
           </button>

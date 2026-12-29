@@ -6,14 +6,17 @@ import { useEffect, useRef } from "react";
 import type { About } from "./bindings/About";
 import type { AddOffer } from "./bindings/AddOffer";
 import type { AfterOpen } from "./bindings/AfterOpen";
+import type { ArchiveEdit } from "./bindings/ArchiveEdit";
 import type { ArchiveEvent } from "./bindings/ArchiveEvent";
 import type { ConflictChoice } from "./bindings/ConflictChoice";
+import type { ContextEntry } from "./bindings/ContextEntry";
 import type { CreateOffer } from "./bindings/CreateOffer";
 import type { CreateOptions } from "./bindings/CreateOptions";
 import type { DragHover } from "./bindings/DragHover";
 import type { ExtractTarget } from "./bindings/ExtractTarget";
 import type { Folder } from "./bindings/Folder";
 import type { Inspection } from "./bindings/Inspection";
+import type { Items } from "./bindings/Items";
 import type { JobEvent } from "./bindings/JobEvent";
 import type { Layout } from "./bindings/Layout";
 import type { MenuAction } from "./bindings/MenuAction";
@@ -28,14 +31,17 @@ export type {
   About,
   AddOffer,
   AfterOpen,
+  ArchiveEdit,
   ArchiveEvent,
   ConflictChoice,
+  ContextEntry,
   CreateOffer,
   CreateOptions,
   DragHover,
   ExtractTarget,
   Folder,
   Inspection,
+  Items,
   JobEvent,
   Layout,
   MenuAction,
@@ -144,6 +150,23 @@ export const commands = {
    */
   addFiles: (session: number, dir: NodeId, offer: number, events: Channel<JobEvent>) =>
     invoke<boolean>("add_files", { session, dir, offer, events }),
+  /**
+   * Deletes, renames, creates a folder or pastes, reporting on `events`; the
+   * archive is then shown again as after `addFiles`. Rejects with
+   * `passwordRequired`, or at once when it cannot work (`nameTaken`…).
+   */
+  editArchive: (session: number, edit: ArchiveEdit, events: Channel<JobEvent>) =>
+    invoke<boolean>("edit_archive", { session, edit, events }),
+  /** The next paste moves these entries. Their ids, to dim them. */
+  cutEntries: (session: number, items: Items) => invoke<NodeId[]>("cut_entries", { session, items }),
+  /** Puts entries on the system clipboard, extracted first: a job like any other. */
+  copyEntries: (session: number, items: Items, events: Channel<JobEvent>) =>
+    invoke<boolean>("copy_entries", { session, items, events }),
+  /** Where folders of session `from` are now that the archive was read again; those gone are left out. */
+  followFolders: (session: number, from: number, folders: NodeId[]) =>
+    invoke<NodeId[]>("follow_folders", { session, from, folders }),
+  /** A native menu under the pointer (`null`: a separator). The choice arrives as `context-menu`. */
+  contextMenu: (entries: Array<ContextEntry | null>) => invoke<void>("context_menu", { entries }),
   /** Asked once when an archive is shown: the Finder opened it to be extracted. */
   afterOpen: (session: number) => invoke<AfterOpen | null>("after_open", { session }),
   /** Opens the archive a finished creation wrote. */
@@ -161,6 +184,8 @@ export const commands = {
 /** Events Rust emits, with their payloads. */
 interface Events {
   menu: MenuAction;
+  /** Chosen in the context menu shown last. */
+  "context-menu": MenuAction;
   preferences: Preferences;
   archive: ArchiveEvent;
   /** Files are being dragged over the window: which zone is under the pointer. */

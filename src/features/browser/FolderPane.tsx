@@ -1,14 +1,17 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { type Dispatch, type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from "react";
+import { type Dispatch, type KeyboardEvent, type MouseEvent, type ReactNode, useEffect, useId, useRef } from "react";
 import { EntryIcon } from "../../components/EntryIcon";
 import { LockIcon, SortArrow } from "../../components/Icons";
 import { type MessageKey, useT } from "../../i18n";
 import { useFormat } from "../../i18n/format";
-import type { NodeId, Row, Sort, SortKey, ViewInfo } from "../../ipc";
-import { navigate } from "./navigation";
+import type { AppError, NodeId, Row, Sort, SortKey } from "../../ipc";
+import { NameField, type Naming } from "./NameField";
+import { type EntryCommand, navigate } from "./navigation";
 import { rowPress } from "./rowPress";
 import type { Selection, SelectionAction } from "./selection";
+import { useEntryCommands } from "./useEntryCommands";
 import { useRowPages } from "./useRowPages";
+import type { ShownView } from "./useView";
 
 const ROW = 26;
 const HEADER = 28;
@@ -32,7 +35,7 @@ interface Props {
   session: number;
   /** Details: every column. List: the name only. */
   mode: "details" | "list";
-  view: ViewInfo;
+  view: ShownView;
   query: string;
   sort: Sort;
   onSort: (sort: Sort) => void;
@@ -45,13 +48,22 @@ interface Props {
   /** Rows dragged out of the window, as Rust's ranges. */
   onDrag: (ranges: Array<[number, number]>) => void;
   onParent: () => void;
+  /** Shown under another name while it is typed, then written. */
+  naming: Naming | null;
+  /** Dimmed until they are pasted. */
+  cut: ReadonlySet<NodeId>;
+  onCommand: (command: EntryCommand) => void;
+  onRename: (name: string) => Promise<AppError | null>;
+  onRenameClose: () => void;
+  /** A right-click on a row, or beside them (`null`). */
+  onMenu: (index: number | null, row?: Row) => void;
   footer: (selected: number) => ReactNode;
 }
 
 /**
  * One folder (or search result) as rows, in a virtualized grid: only the rows on screen
  * exist in the DOM, and only their pages are fetched from Rust. The pane is
- * keyed by the view id, so a new folder starts scrolled to the top.
+ * keyed by place, so a new folder starts scrolled to the top.
  */
 export function FolderPane({
   session,
@@ -66,6 +78,12 @@ export function FolderPane({
   onOpenFile,
   onDrag,
   onParent,
+  naming,
+  cut,
+  onCommand,
+  onRename,
+  onRenameClose,
+  onMenu,
   footer,
 }: Props) {
   const t = useT();
@@ -99,6 +117,29 @@ export function FolderPane({
     if (selection.active >= 0) virtualizer.scrollToIndex(selection.active, { align: "auto" });
   }, [selection.active, virtualizer]);
 
+  /** The name of row `index`: a field while it is typed. */
+  const nameOf = (index: number, row: Row): ReactNode => {
+    if (naming?.index !== index) return row.name;
+    if (naming.pending !== null) return naming.pending;
+    return (
+      <NameField
+        name={row.name}
+        isFolder={row.kind === "dir"}
+        onRename={onRename}
+        onClose={(keyboard) => {
+          onRenameClose();
+          if (keyboard) scroller.current?.focus({ preventScroll: true });
+        }}
+      />
+    );
+  };
+
+  const onContextMenu = (e: MouseEvent, index: number | null) => {
+    e.preventDefault();
+    e.stopPropagation(); // a row: not the folder behind it too
+    onMenu(index, index === null ? undefined : rowAt(index));
+  };
+
   const rowId = (index: number) => `${ids}-row-${index}`;
 
   const open = (index: number) => {
@@ -107,7 +148,10 @@ export function FolderPane({
     else if (row?.kind === "file") onOpenFile(index);
   };
 
+  useEntryCommands(scroller, onCommand);
+
   const onKeyDown = (e: KeyboardEvent) => {
+    if (e.defaultPrevented) return; // rename, delete, copy…: handled above
     const page = Math.max(1, Math.floor(((scroller.current?.clientHeight ?? ROW) - HEADER) / ROW) - 1);
     const action = navigate(
       e.key,
@@ -161,6 +205,7 @@ export function FolderPane({
         aria-multiselectable="true"
         aria-activedescendant={selection.active >= 0 ? rowId(selection.active) : undefined}
         onKeyDown={onKeyDown}
+        onContextMenu={(e) => onContextMenu(e, null)}
       >
         <div className="grid-header" role="row" aria-rowindex={1}>
           {columns.map((column) => {
@@ -199,17 +244,18 @@ export function FolderPane({
                 role="row"
                 aria-rowindex={item.index + 2}
                 aria-selected={selected}
-                className={`grid-row${selected ? " selected" : ""}${active ? " active" : ""}${row ? "" : " loading"}`}
+                className={`grid-row${selected ? " selected" : ""}${active ? " active" : ""}${row ? "" : " loading"}${row && cut.has(row.id) ? " cut" : ""}`}
                 style={{ transform: `translateY(${item.start}px)` }}
                 onMouseDown={(e) => onRowMouseDown(e, item.index)}
                 onDoubleClick={() => open(item.index)}
+                onContextMenu={(e) => onContextMenu(e, item.index)}
               >
                 {!row ? (
                   <span className="cell placeholder" />
                 ) : mode === "list" ? (
-                  <NameCell row={row} t={t} />
+                  <NameCell row={row} name={nameOf(item.index, row)} t={t} />
                 ) : (
-                  <Cells row={row} searching={searching} format={format} t={t} />
+                  <Cells row={row} name={nameOf(item.index, row)} searching={searching} format={format} t={t} />
                 )}
               </div>
             );
@@ -227,18 +273,20 @@ export function FolderPane({
 
 function Cells({
   row,
+  name,
   searching,
   format,
   t,
 }: {
   row: Row;
+  name: ReactNode;
   searching: boolean;
   format: ReturnType<typeof useFormat>;
   t: ReturnType<typeof useT>;
 }) {
   return (
     <>
-      <NameCell row={row} t={t} />
+      <NameCell row={row} name={name} t={t} />
       {searching && (
         <div role="gridcell" className="cell col-location" title={row.location ?? ""}>
           {row.location}
@@ -261,7 +309,7 @@ function Cells({
 }
 
 /** The icon and the name; in a search, the tooltip also says where it is. */
-function NameCell({ row, t }: { row: Row; t: ReturnType<typeof useT> }) {
+function NameCell({ row, name, t }: { row: Row; name: ReactNode; t: ReturnType<typeof useT> }) {
   return (
     <div role="gridcell" className="cell col-name">
       <EntryIcon
@@ -269,9 +317,13 @@ function NameCell({ row, t }: { row: Row; t: ReturnType<typeof useT> }) {
         name={row.name}
         {...(row.kind === "link" ? { role: "img", "aria-hidden": false, "aria-label": t("list.link") } : {})}
       />
-      <span className="name" title={row.location ? `${row.location}/${row.name}` : row.name}>
-        {row.name}
-      </span>
+      {typeof name === "string" ? (
+        <span className="name" title={row.location ? `${row.location}/${row.name}` : row.name}>
+          {name}
+        </span>
+      ) : (
+        name
+      )}
     </div>
   );
 }

@@ -12,6 +12,7 @@
 //! The password, once given, stays here with the session and nowhere else: it
 //! is wiped (`SecretString`) when the session is replaced or the app quits.
 
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -22,11 +23,12 @@ use furozip_core::extract::Selection;
 use furozip_core::inspect::{self, Details, Summary};
 use furozip_core::listing::EntryKind;
 use furozip_core::secret::Password;
-use furozip_core::tree::{Crumb, Folder, MacFiles, NodeId, Row, Sort};
+use furozip_core::tree::{Crumb, Folder, MacFiles, NodeId, Row, Sort, path_key};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 use ts_rs::TS;
 
+use crate::edit::Items;
 use crate::jobs::ExtractTarget;
 use crate::state::AppState;
 
@@ -53,11 +55,11 @@ pub enum ArchiveEvent {
     Opened {
         session: SessionId,
         summary: ArchiveSummary,
-        /// The folder to show first: the root, or after files were added,
-        /// the folder they went into.
+        /// The folder to show first: the root, or the one on screen when the
+        /// archive is read again.
         dir: NodeId,
-        /// The same archive, read again after files were added: no
-        /// unwrapping animation this time.
+        /// The same archive, read again after a change: no unwrapping
+        /// animation this time.
         refreshed: bool,
     },
     /// The names are hidden behind a password.
@@ -104,6 +106,9 @@ pub struct ViewInfo {
     pub count: u32,
     /// From the archive (named after its file) down to `dir`.
     pub breadcrumb: Vec<Crumb>,
+    /// Rows to select, as `[start, end)` ranges: what was just added, renamed
+    /// or moved. For the first view after the archive was read again.
+    pub select: Vec<(u32, u32)>,
 }
 
 struct View {
@@ -152,6 +157,25 @@ struct Current {
     last: ArchiveEvent,
     /// Taken by the UI once, when it shows the archive.
     then: Option<AfterOpen>,
+    /// The folder on screen.
+    shown: NodeId,
+    /// Cut, to be moved by the next paste.
+    cut: Vec<NodeId>,
+    /// What the last change touched, to select it.
+    touched: HashSet<NodeId>,
+    /// The archive before it was read again: its session, and where its
+    /// folders are now.
+    before: Option<(SessionId, HashMap<NodeId, NodeId>)>,
+}
+
+/// The archive read again: after a change made here, or by something else.
+pub struct Fresh {
+    pub archive: Archive,
+    /// What the change touched and moved ([`furozip_core::update::Updated`]).
+    pub items: Vec<Vec<u8>>,
+    pub moved: Vec<(Vec<u8>, Vec<u8>)>,
+    /// Changed by something else: a password checked before may be wrong now.
+    pub foreign: bool,
 }
 
 /// What a job needs from the session.
@@ -224,6 +248,10 @@ impl Sessions {
             preview: None,
             last: event.clone(),
             then,
+            shown: NodeId::ROOT,
+            cut: Vec::new(),
+            touched: HashSet::new(),
+            before: None,
         };
         if keep {
             inner.opening = Some(session);
@@ -379,7 +407,9 @@ impl Sessions {
             dir,
             count: ids.len() as u32,
             breadcrumb,
+            select: ranges(&ids, &current.touched),
         };
+        current.shown = dir;
         if let Some(old) = current.view.take() {
             old.thumbnails.cancel();
         }
@@ -399,12 +429,28 @@ impl Sessions {
         session: SessionId,
         target: &ExtractTarget,
     ) -> Option<Target<Selection>> {
+        match target {
+            ExtractTarget::Items { items } => self.items(session, items),
+            ExtractTarget::All | ExtractTarget::Here => {
+                let inner = self.lock();
+                let current = inner.current.as_ref().filter(|c| c.id == session)?;
+                Some(Target {
+                    archive: current.archive.clone()?,
+                    what: Selection::All,
+                    password: current.password.clone(),
+                })
+            }
+        }
+    }
+
+    /// Entries named by the UI; `None` if the session or the view was
+    /// replaced, or if there are none.
+    pub fn items(&self, session: SessionId, items: &Items) -> Option<Target<Selection>> {
         let inner = self.lock();
         let current = inner.current.as_ref().filter(|c| c.id == session)?;
         let archive = current.archive.clone()?;
-        let selection = match target {
-            ExtractTarget::All | ExtractTarget::Here => Selection::All,
-            ExtractTarget::Selection { view, ranges } => {
+        let (base, nodes) = match items {
+            Items::Rows { view, ranges } => {
                 let v = current.view.as_ref().filter(|v| v.id == *view)?;
                 let mut nodes = Vec::new();
                 for &(start, end) in ranges {
@@ -412,20 +458,69 @@ impl Sessions {
                     let start = (start as usize).min(end);
                     nodes.extend_from_slice(&v.ids[start..end]);
                 }
-                if nodes.is_empty() {
-                    return None;
-                }
-                Selection::Entries { base: v.dir, nodes }
+                (v.dir, nodes)
+            }
+            Items::Folder { node } => {
+                let parent = archive.tree.get(*node)?.parent;
+                let nodes = Vec::from_iter((*node != NodeId::ROOT).then_some(*node));
+                (parent, nodes)
             }
         };
+        if nodes.is_empty() {
+            return None;
+        }
         Some(Target {
             archive,
-            what: selection,
+            what: Selection::Entries { base, nodes },
             password: current.password.clone(),
         })
     }
 
-    /// The open archive and its password, to add files into its folder `dir`;
+    /// Remember what the next paste moves; replaces an earlier cut.
+    pub fn cut(&self, session: SessionId, nodes: Vec<NodeId>) {
+        if let Some(current) = self.lock().current.as_mut().filter(|c| c.id == session) {
+            current.cut = nodes;
+        }
+    }
+
+    pub fn cut_nodes(&self, session: SessionId) -> Vec<NodeId> {
+        let inner = self.lock();
+        let current = inner.current.as_ref().filter(|c| c.id == session);
+        current.map(|c| c.cut.clone()).unwrap_or_default()
+    }
+
+    /// Where folders of the previous reading of the archive are now, those
+    /// that still exist: the sidebar keeps them open.
+    pub fn follow_folders(
+        &self,
+        session: SessionId,
+        from: SessionId,
+        folders: &[NodeId],
+    ) -> Vec<NodeId> {
+        let inner = self.lock();
+        let current = inner.current.as_ref().filter(|c| c.id == session);
+        match current.and_then(|c| c.before.as_ref()) {
+            Some((before, now)) if *before == from => folders
+                .iter()
+                .filter_map(|id| now.get(id).copied())
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The open archive, if its file changed since it was read.
+    pub fn changed(&self) -> Option<(SessionId, Arc<Archive>, Option<Arc<Password>>)> {
+        let inner = self.lock();
+        let current = inner.current.as_ref()?;
+        let archive = current.archive.as_ref()?;
+        matches!(
+            archive.check_unchanged(),
+            Err(AppError::ArchiveChanged { .. })
+        )
+        .then(|| (current.id, archive.clone(), current.password.clone()))
+    }
+
+    /// The open archive and its password, to change it in its folder `dir`;
     /// `None` if the session was replaced or is not open.
     pub fn addition(&self, session: SessionId, dir: NodeId) -> Option<Target<NodeId>> {
         let inner = self.lock();
@@ -454,33 +549,65 @@ impl Sessions {
             .map(|_| current.id)
     }
 
-    /// The archive, read again after files were added to it, replaces the
-    /// one of `session` under a new session id: every view, row and preview of
-    /// the old tree is stale. The password and the Finder's request stay.
-    /// `dir`: the folder to show, as listed. `None`: the session was replaced
+    /// The archive, read again, replaces the one of `session` under a new
+    /// session id: every view, row and preview of the old tree is stale. The
+    /// folder on screen stays, or follows if it was renamed; deleted, the
+    /// nearest one above is shown. `None`: the session was replaced
     /// meanwhile, and the new archive is dropped.
-    pub fn refreshed(
-        &self,
-        session: SessionId,
-        archive: Archive,
-        dir: &[u8],
-    ) -> Option<ArchiveEvent> {
+    pub fn refreshed(&self, session: SessionId, fresh: Fresh) -> Option<ArchiveEvent> {
+        let Fresh {
+            archive,
+            items,
+            moved,
+            foreign,
+        } = fresh;
         let mut inner = self.lock();
         inner.next += 1;
         let id = inner.next;
         let current = inner.current.as_mut().filter(|c| c.id == session)?;
+        let old = current.archive.clone()?;
         current.cancel.cancel();
-        let tree = &archive.tree;
-        let dir = tree
-            .ids()
-            .find(|&n| tree.node(n).kind == EntryKind::Dir && tree.raw_path(n) == dir)
-            .unwrap_or(NodeId::ROOT);
+
+        let index = archive.tree.index();
+        let moved: HashMap<Vec<u8>, Vec<u8>> = moved.into_iter().collect();
+        // parents come first in a tree: each folder's new path from its parent's
+        let mut paths: HashMap<NodeId, Vec<u8>> = HashMap::from([(NodeId::ROOT, Vec::new())]);
+        let mut now = HashMap::from([(NodeId::ROOT, NodeId::ROOT)]);
+        for dir in old.tree.ids() {
+            let node = old.tree.node(dir);
+            if node.kind != EntryKind::Dir {
+                continue;
+            }
+            let path = moved.get(&old.tree.path(dir)).cloned().unwrap_or_else(|| {
+                match paths.get(&node.parent).filter(|parent| !parent.is_empty()) {
+                    Some(parent) => [parent, b"/".as_slice(), &node.raw].concat(),
+                    None => node.raw.to_vec(),
+                }
+            });
+            if let Some(&found) = index.get(&path_key(&path)) {
+                now.insert(dir, found);
+            }
+            paths.insert(dir, path);
+        }
+        let dir = paths
+            .get(&current.shown)
+            .map_or(NodeId::ROOT, |path| archive.tree.nearest_folder(path));
         let event = ArchiveEvent::Opened {
             session: id,
             summary: archive.summary(),
             dir,
             refreshed: true,
         };
+        current.touched = items
+            .iter()
+            .filter_map(|path| index.get(&path_key(path)).copied())
+            .collect();
+        if foreign && !archive.names_hidden {
+            current.password = None;
+        }
+        current.before = Some((session, now));
+        current.cut = Vec::new();
+        current.shown = dir;
         current.id = id;
         current.cancel = CancellationToken::new();
         current.archive = Some(Arc::new(archive));
@@ -587,6 +714,76 @@ impl Sessions {
     }
 }
 
+/// The rows of `ids` that are in `chosen`, as `[start, end)` ranges.
+fn ranges(ids: &[NodeId], chosen: &HashSet<NodeId>) -> Vec<(u32, u32)> {
+    let mut ranges: Vec<(u32, u32)> = Vec::new();
+    if chosen.is_empty() {
+        return ranges;
+    }
+    for (i, _) in ids.iter().enumerate().filter(|(_, id)| chosen.contains(id)) {
+        let i = i as u32;
+        match ranges.last_mut() {
+            Some(last) if last.1 == i => last.1 = i + 1,
+            _ => ranges.push((i, i + 1)),
+        }
+    }
+    ranges
+}
+
+/// Reads the open archive again if something else changed its file, and shows
+/// it in the same folder. Called when the window comes back to the front, and
+/// when a command or a job found the change (`asked`): only then is a file
+/// that no longer opens worth a card, it may be halfway written.
+pub fn refresh_if_changed<R: Runtime>(app: &AppHandle<R>, asked: bool) {
+    let state = app.state::<AppState>();
+    if state.jobs.busy() {
+        return;
+    }
+    let Some((session, old, password)) = state.sessions.changed() else {
+        return;
+    };
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let state = app.state::<AppState>();
+        let Ok(engine) = state.engine() else {
+            return;
+        };
+        let password = password.filter(|_| old.names_hidden);
+        match Archive::open(&engine, &old.path, password.as_deref(), None).await {
+            Ok(Opened::Open(archive)) => {
+                let fresh = Fresh {
+                    archive: *archive,
+                    items: Vec::new(),
+                    moved: Vec::new(),
+                    foreign: true,
+                };
+                if let Some(event) = state.sessions.refreshed(session, fresh) {
+                    let _ = app.emit("archive", &event);
+                }
+            }
+            // protected now, or by another password: asked for, as when opening
+            Ok(Opened::Locked) | Err(AppError::WrongPasswordOrCorrupt) => {
+                state.sessions.forget(session);
+                open(&app, old.path.clone());
+            }
+            Err(_) if asked => open(&app, old.path.clone()),
+            Err(_) => {}
+        }
+    });
+}
+
+/// Passes `result` on; if the archive turns out to have changed, it is read
+/// again while the UI says so.
+pub fn noting<R: Runtime, T>(
+    app: &AppHandle<R>,
+    result: Result<T, AppError>,
+) -> Result<T, AppError> {
+    if let Err(AppError::ArchiveChanged { .. }) = &result {
+        refresh_if_changed(app, true);
+    }
+    result
+}
+
 /// Open `path` and tell the UI how it goes: `opening`, then `opened`, `locked`
 /// or `failed`. Returns at once; the analysis runs in the background.
 pub fn open<R: Runtime>(app: &AppHandle<R>, path: PathBuf) {
@@ -655,7 +852,7 @@ pub fn open_then<R: Runtime>(app: &AppHandle<R>, path: PathBuf, then: Option<Aft
 mod tests {
     use super::*;
     use furozip_core::archive::{Access, Encryption};
-    use furozip_core::listing::{ArchiveInfo, Listing};
+    use furozip_core::listing::{ArchiveInfo, Cipher, Listing, RawEntry};
     use furozip_core::tree::Tree;
 
     #[test]
@@ -707,7 +904,91 @@ mod tests {
             encryption: Encryption::None,
             unsafe_entries: Vec::new(),
             warning: None,
+            headers: Default::default(),
+            stamp: Default::default(),
         }
+    }
+
+    fn again(archive: Archive) -> Fresh {
+        Fresh {
+            archive,
+            items: Vec::new(),
+            moved: Vec::new(),
+            foreign: false,
+        }
+    }
+
+    fn holding(name: &str, paths: &[&str]) -> Archive {
+        let entries = paths
+            .iter()
+            .map(|path| RawEntry {
+                path: Some(path.trim_end_matches('/').into()),
+                kind: if path.ends_with('/') {
+                    EntryKind::Dir
+                } else {
+                    EntryKind::File
+                },
+                size: None,
+                packed: None,
+                modified: None,
+                encrypted: false,
+                cipher: Cipher::default(),
+                method: None,
+                crc: None,
+                link: None,
+                hardlink: None,
+                mode: None,
+            })
+            .collect();
+        let listing = Listing {
+            info: ArchiveInfo::default(),
+            entries,
+        };
+        Archive {
+            tree: Tree::build(&listing, name),
+            ..archive(name)
+        }
+    }
+
+    #[test]
+    fn read_again_the_folders_are_followed_and_what_changed_is_selected() {
+        let sessions = Sessions::default();
+        let (id, _, _) = sessions.begin("a.zip".into(), "/a.zip".into(), None);
+        let a = holding("a.zip", &["docs/", "docs/sub/", "docs/sub/x.txt", "z.txt"]);
+        let old = |path: &str| a.tree.find(path.as_bytes()).unwrap();
+        let (docs, sub) = (old("docs"), old("docs/sub"));
+        let event = opened(id, &a);
+        sessions.finish(id, Some(a), event).unwrap();
+        sessions.cut(id, vec![sub]);
+        sessions
+            .open_view(id, sub, Sort::default(), None, MacFiles::Hide)
+            .unwrap();
+
+        let b = holding("a.zip", &["a.txt", "papers/", "papers/sub/", "z.txt"]);
+        let new = |path: &str| b.tree.find(path.as_bytes()).unwrap();
+        let (papers, papers_sub) = (new("papers"), new("papers/sub"));
+        let fresh = Fresh {
+            items: vec![b"papers".to_vec()],
+            moved: vec![(b"docs".to_vec(), b"papers".to_vec())],
+            ..again(b)
+        };
+        let Some(ArchiveEvent::Opened { session, dir, .. }) = sessions.refreshed(id, fresh) else {
+            panic!("not opened");
+        };
+        assert_eq!(dir, papers_sub);
+        assert_eq!(
+            sessions.follow_folders(session, id, &[NodeId::ROOT, docs, sub]),
+            [NodeId::ROOT, papers, papers_sub]
+        );
+        // what was cut was cut from the previous reading
+        assert!(sessions.cut_nodes(session).is_empty());
+        let view = |dir| {
+            sessions
+                .open_view(session, dir, Sort::default(), None, MacFiles::Hide)
+                .unwrap()
+        };
+        assert_eq!(view(NodeId::ROOT).select, [(0, 1)]);
+        assert!(view(papers).select.is_empty());
     }
 
     fn opened(session: SessionId, archive: &Archive) -> ArchiveEvent {
@@ -782,7 +1063,7 @@ mod tests {
         assert!(cancelled.is_cancelled());
         assert!(sessions.finish(dropped, None, failed(dropped)).is_none());
         // files were added to the archive on screen meanwhile: a later id
-        let refreshed = sessions.refreshed(first, archive("a.zip"), b"").unwrap();
+        let refreshed = sessions.refreshed(first, again(archive("a.zip"))).unwrap();
         let ArchiveEvent::Opened { session: later, .. } = refreshed else {
             panic!("not opened");
         };

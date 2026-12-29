@@ -4,7 +4,7 @@
 #   ~/Desktop/furozip-tests/fz17/…
 #
 # Usage: tests/prepare.sh [--out <folder>] [step…]
-#        steps: 4 5 6 6b 7 8 11 13 15 16 17   (default: all of them)
+#        steps: 4 5 6 6b 7 8 11 13 15 16 17 18   (default: all of them)
 #
 # A step's folder is made anew each time: running it again undoes what the
 # checks did. Nothing outside the output folder is touched.
@@ -27,11 +27,11 @@ steps=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) [ $# -gt 1 ] || die "--out needs a folder"; out="$2"; shift 2 ;;
-    4|5|6|6b|7|8|11|13|15|16|17) steps="$steps $1"; shift ;;
-    *) die "unknown step '$1' (4 5 6 6b 7 8 11 13 15 16 17; the others need no files)" ;;
+    4|5|6|6b|7|8|11|13|15|16|17|18) steps="$steps $1"; shift ;;
+    *) die "unknown step '$1' (4 5 6 6b 7 8 11 13 15 16 17 18; the others need no files)" ;;
   esac
 done
-[ -n "$steps" ] || steps="4 5 6 6b 7 8 11 13 15 16 17"
+[ -n "$steps" ] || steps="4 5 6 6b 7 8 11 13 15 16 17 18"
 
 # 7-Zip: the one of the repository, or of the installed app
 case "$(uname -s) $(uname -m)" in
@@ -270,6 +270,28 @@ step_17() {
   touch Ajouts/avec-DS_Store/.DS_Store
   printf 'visible\n' > Ajouts/avec-DS_Store/visible.txt
   head -c "$((big_mb * 2000000))" /dev/urandom > Ajouts/gros.bin
+}
+
+step_18() {
+  mkdir -p src/docs/annexes src/images
+  printf 'lisez-moi\n' > src/LISEZMOI.txt
+  printf 'le rapport\n' > src/docs/rapport.txt
+  printf 'une annexe\n' > src/docs/annexes/a.txt
+  cp "$files/photo-1.jpg" src/photo.jpg
+  cp "$files"/photo-[2-4].jpg src/images/
+  (
+    cd src
+    z ../Projet.zip .
+    z ../Projet.7z .
+    zp ../Aes.7z .
+    # « ./ » before every path, as most TARs have
+    tar -cf ../Projet.tar .
+    tar -czf ../Projet.tar.gz .
+    printf 'ajouté par un autre\n' > docs/nouveau.txt
+    z ../Autre.zip .
+  )
+  rm -r src
+  printf 'à coller\n' > "à coller.txt"
 }
 
 run_step() {

@@ -22,7 +22,12 @@ export type SelectionAction =
   | { type: "all"; count: number }
   | { type: "clear" }
   /** Another folder or search result: nothing selected, no focus. */
-  | { type: "reset" };
+  | { type: "reset" }
+  /**
+   * The same folder after a change to the archive: selects what was changed.
+   * Nothing (after a deletion): the keyboard stays near where it was.
+   */
+  | { type: "restore"; ranges: ReadonlyArray<readonly [number, number]>; count: number };
 
 export function selectionReducer(state: Selection, action: SelectionAction): Selection {
   switch (action.type) {
@@ -52,6 +57,11 @@ export function selectionReducer(state: Selection, action: SelectionAction): Sel
       return { ...state, selected: new Set() };
     case "reset":
       return emptySelection;
+    case "restore": {
+      const selected = new Set(action.ranges.flatMap(([start, end]) => [...range(start, end - 1)]));
+      const first = action.ranges[0]?.[0] ?? Math.min(state.active, action.count - 1);
+      return { active: first, anchor: first, selected };
+    }
     default: {
       const unhandled: never = action;
       return unhandled;

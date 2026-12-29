@@ -47,3 +47,22 @@ describe("toRanges", () => {
     expect(toRanges(all)).toEqual([[0, 100_000]]);
   });
 });
+
+describe("after a change to the archive", () => {
+  const before = { active: 7, anchor: 7, selected: new Set([7, 8]) };
+
+  it("selects what was changed", () => {
+    const s = selectionReducer(before, { type: "restore", ranges: [[2, 4], [6, 7]], count: 9 });
+    expect([...s.selected]).toEqual([2, 3, 6]);
+    expect(s.active).toBe(2);
+  });
+
+  it("stays near the rows that were deleted", () => {
+    expect(selectionReducer(before, { type: "restore", ranges: [], count: 5 })).toEqual({
+      active: 4,
+      anchor: 4,
+      selected: new Set(),
+    });
+    expect(selectionReducer(before, { type: "restore", ranges: [], count: 0 }).active).toBe(-1);
+  });
+});

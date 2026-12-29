@@ -564,6 +564,47 @@ Files: `tests/prepare.sh 17`. The archives are in `fz17`, the files to add in
 - [ ] Drop the folder `avec-DS_Store`: only `visible.txt` is in it, even with Présentation ›
       Afficher les fichiers macOS.
 
+## Step 18: changing an archive (macOS)
+
+Files: `tests/prepare.sh 18`. The archives are in `fz18`, `à coller.txt` is to copy from
+the Finder.
+
+- [ ] `Projet.zip`, right-click `LISEZMOI.txt`: the row is selected, and the menu holds
+      Ouvrir, Extraire…, Copier, Couper, Coller, Renommer, Supprimer…, with their
+      shortcuts. Right-click beside the rows: Nouveau dossier…, Ajouter…, Coller, Tout
+      extraire…. Right-click a folder of the sidebar: it is outlined, and has a menu too.
+      Right-click with three rows selected, on one of them: all three stay selected, no
+      « Ouvrir », no « Renommer ».
+- [ ] Renommer (or F2) on `photo.jpg`: the name is edited in place, `photo` selected
+      without `.jpg`. Type `plage`, Enter: the new name at once, the row still selected.
+      Escape gives up, a click elsewhere renames. `LISEZMOI.txt` as a name: refused under
+      the field. The same in « Grille ».
+- [ ] Rename the folder `docs` while it is open in the sidebar: it stays open, and the
+      folder shown too.
+- [ ] Supprimer (⌘⌫, or ⌦): a dialog names the item, or counts them; « Annuler » has the
+      focus. « Supprimer »: gone, the others untouched, « 1 élément supprimé » goes away
+      by itself.
+- [ ] ⇧⌘N in `docs`: « Nouveau dossier » selected in the field. Create it, it is in the list.
+- [ ] ⌘X on `LISEZMOI.txt`: the row is dimmed. Go into `docs`, ⌘V: it is there, and no
+      longer at the root.
+- [ ] ⌘C on `docs`, then ⌘V in a Finder window: the folder and its files. ⌘V in the same
+      folder of the archive: `docs 2`.
+- [ ] ⌘C in `Projet.zip`, open `Projet.7z`, ⌘V: the items go from one archive to the other.
+- [ ] ⌘C on `à coller.txt` in the Finder, ⌘V in the archive: added. Again: the dialog
+      « Dans l’archive » / « Collé ».
+- [ ] Édition › Copier, Couper and Coller with the mouse do the same as the keys. In the
+      search field, they act on the text.
+- [ ] With text on the clipboard, ⌘V: « Le presse-papiers ne contient aucun fichier ».
+- [ ] `Aes.7z`: Renommer without a password; Supprimer asks for it once.
+- [ ] `Projet.tar`: delete, rename, new folder. `Projet.tar.gz`: Copier and Extraire
+      work, everything that changes the archive is greyed out.
+- [ ] **Changed underneath.** `Projet.zip` open in `docs`, run in the Terminal
+      `cp ~/Desktop/furozip-tests/fz18/Autre.zip ~/Desktop/furozip-tests/fz18/Projet.zip`,
+      click on Furozip: the new contents, in `docs`. Then type
+      `sleep 5 && cp …/Aes.7z …/Projet.zip`, come back before it ends, wait, and delete a
+      file: « a changé sur le disque… Rien n’a été fait », and the new contents show.
+- [ ] Copy something, quit Furozip, ⌘V in the Finder: nothing to paste.
+
 ## Acceptance criteria (V1)
 
 | Criterion | Where it is verified |

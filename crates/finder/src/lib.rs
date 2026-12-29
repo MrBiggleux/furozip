@@ -10,8 +10,9 @@
 //!
 //! Outside macOS, [`register`] does nothing.
 //!
-//! [`drag`] lets entries be dragged out of the window, to the Finder.
+//! [`clipboard`] reads and writes the files copied with ⌘C; [`drag`] lets entries be dragged out of the window, to the Finder.
 
+pub mod clipboard;
 pub mod drag;
 
 use std::path::PathBuf;
@@ -136,7 +137,7 @@ mod macos {
     }
 
     /// The file URLs on the pasteboard, as paths; anything else is ignored.
-    fn file_paths(pasteboard: &NSPasteboard) -> Vec<PathBuf> {
+    pub(crate) fn file_paths(pasteboard: &NSPasteboard) -> Vec<PathBuf> {
         let classes = NSArray::from_slice(&[NSURL::class()]);
         let yes = NSNumber::new_bool(true);
         // SAFETY: an extern static of AppKit, always initialised.

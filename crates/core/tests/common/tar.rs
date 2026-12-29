@@ -42,8 +42,18 @@ impl TarEntry {
 }
 
 pub fn write(entries: &[TarEntry]) -> Vec<u8> {
+    write_with(entries, &[])
+}
+
+/// Each entry after an extended (PAX) header holding `records`.
+pub fn write_with(entries: &[TarEntry], records: &[(&str, &[u8])]) -> Vec<u8> {
     let mut out = Vec::new();
     for e in entries {
+        if !records.is_empty() {
+            let data: Vec<u8> = records.iter().flat_map(|(k, v)| record(k, v)).collect();
+            out.extend_from_slice(&header(b"PaxHeader/x", 0o644, data.len() as u64, b'x', b""));
+            push_padded(&mut out, &data);
+        }
         let (flag, mode, data, link): (u8, u32, &[u8], &str) = match &e.kind {
             Kind::File(data) => (b'0', 0o644, data, ""),
             Kind::Dir => (b'5', 0o755, &[], ""),
@@ -67,6 +77,16 @@ pub fn write(entries: &[TarEntry]) -> Vec<u8> {
     }
     out.extend_from_slice(&[0u8; 1024]);
     out
+}
+
+/// « length key=value\n », the length counting itself.
+fn record(key: &str, value: &[u8]) -> Vec<u8> {
+    let rest = [b" ", key.as_bytes(), b"=", value, b"\n"].concat();
+    let length = (1..)
+        .map(|digits| rest.len() + digits)
+        .find(|n| n.to_string().len() + rest.len() == *n)
+        .unwrap();
+    [length.to_string().into_bytes(), rest].concat()
 }
 
 fn long_record(out: &mut Vec<u8>, flag: u8, value: &[u8]) {

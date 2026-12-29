@@ -996,6 +996,7 @@ version = "0.2.0"
 dependencies = [
  "furozip-core",
  "furozip-finder",
+ "gtk",
  "rfd",
  "serde",
  "serde_json",

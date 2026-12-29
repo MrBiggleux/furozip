@@ -8,7 +8,9 @@ from the *furoshiki*, the Japanese wrapping cloth.
 Open, browse, preview and extract ZIP, 7z, RAR, TAR and many other formats;
 create ZIP, 7z and TAR archives, encrypted with AES-256 if you wish, or empty
 ones, and add files to them later: drop files on the « Add » zone, or use the
-toolbar's « Add », and they go into the folder shown. In the
+toolbar's « Add », and they go into the folder shown. Delete, rename, move, copy
+and paste, with a right-click or the usual shortcuts: files copied in the Finder
+paste into an archive, and the other way round. In the
 Finder, a right-click offers « Compress with Furozip » on any selection, and
 « Extract Here with Furozip » or « Extract with Furozip… » on an archive, at the
 bottom of the menu or in its « Services » submenu. Drag entries from the window

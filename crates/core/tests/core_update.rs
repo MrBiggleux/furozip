@@ -17,7 +17,7 @@ use furozip_core::listing::EntryKind;
 use furozip_core::secret::Password;
 use furozip_core::staging::Journal;
 use furozip_core::tree::{NodeId, Tree};
-use furozip_core::update::{Added, Request, add, check, updatable};
+use furozip_core::update::{Request, add, check, updatable};
 
 const FORMATS: [&str; 3] = ["zip", "7z", "tar"];
 
@@ -186,6 +186,12 @@ fn nothing_left(sb: &Sandbox) {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct Added {
+    added: u32,
+    skipped: u32,
+}
+
 async fn add_to(
     sb: &Sandbox,
     archive: &Archive,
@@ -200,15 +206,21 @@ async fn add_to(
         into: folder(&archive.tree, into),
         password,
         exclude_mac: true,
+        on_conflict: None,
     };
-    add(
+    let updated = add(
         &engine(sb),
         &request,
         &journal(sb),
         reporter,
         &CancellationToken::new(),
     )
-    .await
+    .await?;
+    assert_eq!(updated.archive.is_some(), updated.count > 0);
+    Ok(Added {
+        added: updated.count,
+        skipped: updated.skipped,
+    })
 }
 
 #[tokio::test]
@@ -266,7 +278,7 @@ async fn adds_into_the_root_and_into_a_folder() {
         assert_eq!(
             added,
             Added {
-                added: 3,
+                added: 2, // .DS_Store left out
                 skipped: 0
             },
             "{format}"
@@ -456,6 +468,7 @@ async fn a_cancelled_addition_leaves_the_archive_as_it_was() {
         into: NodeId::ROOT,
         password: None,
         exclude_mac: true,
+        on_conflict: None,
     };
     let cancel = CancellationToken::new();
     cancel.cancel();
@@ -561,6 +574,7 @@ async fn what_cannot_be_added_is_refused_before_anything_is_written() {
             into,
             password: None,
             exclude_mac: true,
+            on_conflict: None,
         })
         .is_err()
     };

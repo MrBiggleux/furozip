@@ -1,9 +1,11 @@
 //! The native menu bar, in the chosen language. Rebuilt whenever the
 //! appearance, palette or language changes, so check marks and texts stay right.
 
-use serde::Serialize;
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
 use tauri::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Emitter, Manager, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime, WebviewWindow};
 use ts_rs::TS;
 
 use crate::locales::{self, Locale};
@@ -19,6 +21,11 @@ const NEW_EMPTY_ARCHIVE: &str = "newEmptyArchive";
 const ADD_FILES: &str = "addFiles";
 const EXTRACT_ALL: &str = "extractAll";
 const EXTRACT_SELECTION: &str = "extractSelection";
+const NEW_FOLDER: &str = "newFolder";
+const RENAME: &str = "rename";
+const DELETE: &str = "delete";
+/// Before the action of a context menu.
+const CONTEXT: &str = "context.";
 const SIDEBAR: &str = "sidebar";
 const INSPECTOR: &str = "inspector";
 const MAC_FILES: &str = "mac-files";
@@ -29,14 +36,103 @@ const LANGUAGE: &str = "language.";
 const SYSTEM_LANGUAGE: &str = "language.system";
 
 /// Menu commands the UI handles, sent as the `menu` event.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+/// All but `About` are ignored when no archive is open. A context menu sends
+/// the same ones as `context-menu`: they are then about what was clicked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub enum MenuAction {
     About,
-    /// Ignored by the UI when no archive is open.
     ExtractAll,
     ExtractSelection,
+    Open,
+    Copy,
+    Cut,
+    Paste,
+    Rename,
+    Delete,
+    NewFolder,
+    AddFiles,
+}
+
+impl MenuAction {
+    const CONTEXT: [Self; 10] = [
+        Self::ExtractAll,
+        Self::ExtractSelection,
+        Self::Open,
+        Self::Copy,
+        Self::Cut,
+        Self::Paste,
+        Self::Rename,
+        Self::Delete,
+        Self::NewFolder,
+        Self::AddFiles,
+    ];
+
+    /// Its text, and the shortcut shown beside it.
+    fn label(self) -> (&'static str, Option<&'static str>) {
+        match self {
+            Self::About => ("menu.about", None),
+            Self::ExtractAll => ("menu.extractAll", Some("Shift+CmdOrCtrl+E")),
+            Self::ExtractSelection => ("menu.extract", Some("CmdOrCtrl+E")),
+            Self::Open => ("menu.openEntry", None),
+            Self::Copy => ("menu.copy", Some("CmdOrCtrl+C")),
+            Self::Cut => ("menu.cut", Some("CmdOrCtrl+X")),
+            Self::Paste => ("menu.paste", Some("CmdOrCtrl+V")),
+            Self::Rename => ("menu.rename", Some("F2")),
+            #[cfg(target_os = "macos")]
+            Self::Delete => ("menu.delete", Some("Cmd+Backspace")),
+            #[cfg(not(target_os = "macos"))]
+            Self::Delete => ("menu.delete", Some("Delete")),
+            Self::NewFolder => ("menu.newFolder", Some("Shift+CmdOrCtrl+N")),
+            Self::AddFiles => ("menu.addFiles", Some("Shift+CmdOrCtrl+A")),
+        }
+    }
+
+    fn context_id(self) -> String {
+        format!("{CONTEXT}{self:?}")
+    }
+}
+
+/// A command of a context menu.
+#[derive(Debug, Clone, Copy, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct ContextEntry {
+    pub action: MenuAction,
+    pub enabled: bool,
+}
+
+/// The context menu on screen: it must outlive the call that shows it.
+struct Shown<R: Runtime>(Mutex<Option<Menu<R>>>);
+
+/// Shows a native context menu under the pointer. `None` is a separator.
+pub fn context<R: Runtime>(
+    app: &AppHandle<R>,
+    window: &WebviewWindow<R>,
+    entries: &[Option<ContextEntry>],
+) -> tauri::Result<()> {
+    let locale = locales::find(app.state::<AppState>().language());
+    let menu = Menu::new(app)?;
+    for entry in entries {
+        match entry {
+            None => menu.append(&PredefinedMenuItem::separator(app)?)?,
+            Some(ContextEntry { action, enabled }) => {
+                let (text, shortcut) = action.label();
+                menu.append(&MenuItem::with_id(
+                    app,
+                    action.context_id(),
+                    locale.text(text),
+                    *enabled,
+                    shortcut,
+                )?)?;
+            }
+        }
+    }
+    app.manage(Shown::<R>(Mutex::default()));
+    let shown = app.state::<Shown<R>>();
+    *shown.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(menu.clone());
+    window.popup_menu(&menu)
 }
 
 pub fn build<R: Runtime>(
@@ -108,6 +204,17 @@ pub fn build<R: Runtime>(
                 true,
                 Some("Shift+CmdOrCtrl+A"),
             )?,
+            &MenuItem::with_id(
+                app,
+                NEW_FOLDER,
+                t("menu.newFolder"),
+                true,
+                Some("Shift+CmdOrCtrl+N"),
+            )?,
+            // no shortcut here: a text field needs these keys. The list has them
+            &MenuItem::with_id(app, RENAME, t("menu.rename"), true, None::<&str>)?,
+            &MenuItem::with_id(app, DELETE, t("menu.delete"), true, None::<&str>)?,
+            &sep()?,
             &MenuItem::with_id(
                 app,
                 EXTRACT_ALL,
@@ -298,7 +405,14 @@ fn appearance_id(value: Appearance) -> &'static str {
 pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     let id = event.id().as_ref();
     let state = app.state::<AppState>();
-    // the UI knows the session and the selection: it starts the extraction
+    if id.starts_with(CONTEXT) {
+        let chosen = MenuAction::CONTEXT.iter().find(|a| a.context_id() == id);
+        if let Some(action) = chosen {
+            let _ = app.emit("context-menu", action);
+        }
+        return;
+    }
+    // the UI knows the session and the selection: it starts the job
     let action = match id {
         OPEN => {
             crate::pick_archive(app);
@@ -322,6 +436,9 @@ pub fn on_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
         }
         EXTRACT_ALL => Some(MenuAction::ExtractAll),
         EXTRACT_SELECTION => Some(MenuAction::ExtractSelection),
+        NEW_FOLDER => Some(MenuAction::NewFolder),
+        RENAME => Some(MenuAction::Rename),
+        DELETE => Some(MenuAction::Delete),
         _ => None,
     };
     if let Some(action) = action {

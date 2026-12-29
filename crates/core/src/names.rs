@@ -98,6 +98,18 @@ pub fn same(a: &str, b: &str) -> bool {
     a == b || a.nfc().eq(b.nfc())
 }
 
+/// A name typed for an entry, ready to be stored: without the spaces around
+/// it. `None`: no archive could hold it, or extracting it would fail.
+pub fn typed(name: &str) -> Option<&str> {
+    let name = name.trim();
+    let usable = !name.is_empty()
+        && name != "."
+        && name != ".."
+        && name.len() <= 255
+        && !name.chars().any(|c| c == '/' || c.is_control());
+    usable.then_some(name)
+}
+
 /// What only macOS uses, and other systems show as clutter: the Finder's
 /// `.DS_Store`, the AppleDouble `._name` files that carry a file's extended
 /// attributes on disks without them (FAT, exFAT, SMB), and the `__MACOSX`

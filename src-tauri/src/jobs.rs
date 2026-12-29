@@ -1,5 +1,5 @@
 //! Long jobs: extracting, opening an entry in its default app, creating an
-//! archive, adding files to the open one.
+//! archive, changing the open one.
 //!
 //! One job at a time. Each one reports to the UI through its own
 //! `Channel<JobEvent>`: progress, conflicts to answer, then how it ended. The UI
@@ -9,16 +9,20 @@
 //! what to reveal in the Finder until the UI asks for it.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use furozip_core::AppError;
-use furozip_core::archive::{Archive, Opened};
+use furozip_core::archive::Archive;
 use furozip_core::create;
+use furozip_core::edit::{self, Change};
 use furozip_core::engine::{CancellationToken, Engine, Progress};
-use furozip_core::extract::{self, Conflict, Reporter, Request, Resolution, Selection};
+use furozip_core::extract::{
+    self, Conflict, ConflictChoice, Extracted, Reporter, Request, Resolution, Selection,
+};
 use furozip_core::secret::Password;
+use furozip_core::staging::Journal;
 use furozip_core::tree::{MacFiles, NodeId};
-use furozip_core::update;
+use furozip_core::update::{self, Updated};
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -27,8 +31,9 @@ use tokio::sync::oneshot;
 use ts_rs::TS;
 
 use crate::create::CreateOptions;
+use crate::edit::Items;
 use crate::locales;
-use crate::session::{SessionId, Target, ViewId};
+use crate::session::{Fresh, SessionId, Target};
 use crate::state::AppState;
 
 pub type JobId = u64;
@@ -84,15 +89,11 @@ pub enum ExtractTarget {
     /// Everything, next to the archive and without asking: into its folder
     /// when it holds a single item, else into a new folder named after it.
     Here,
-    /// Rows of a view, as half-open `[start, end)` index ranges: compact even
-    /// when 100,000 rows are selected.
-    Selection {
-        view: ViewId,
-        ranges: Vec<(u32, u32)>,
+    Items {
+        items: Items,
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JobKind {
     Extract,
     /// Extract what was dragged out of the window, where it was dropped. The
@@ -100,6 +101,9 @@ pub enum JobKind {
     Drop,
     /// Extract one file into the private folder, read-only, and open it.
     Open,
+    /// Extract entries into the private folder, then put them on the
+    /// clipboard: how many.
+    Copy(Box<dyn FnOnce() -> Result<u32, AppError> + Send>),
 }
 
 struct Running {
@@ -294,8 +298,11 @@ pub fn here_destination(
         return Ok((parent.to_owned(), Selection::All));
     }
     let name = folder_name(&archive.name);
-    let folder = extract::free_name(parent, std::ffi::OsStr::new(&name), true)
-        .map_err(|e| AppError::io("destination", e))?;
+    let mut folder = parent.join(&name);
+    if folder.symlink_metadata().is_ok() {
+        folder = extract::free_name(parent, std::ffi::OsStr::new(&name), true)
+            .map_err(|e| AppError::io("destination", e))?;
+    }
     std::fs::create_dir(&folder).map_err(|e| AppError::io("destination", e))?;
     let selection = Selection::Entries {
         base: NodeId::ROOT,
@@ -381,8 +388,12 @@ pub fn start<R: Runtime>(
             }
             Err(e) => Err(AppError::io("private folder", e)),
         };
+        let reveal = matches!(kind, JobKind::Extract);
         let result = match (kind, result) {
             (JobKind::Open, Ok(done)) => open_read_only(&done.top_level).map(|()| done),
+            (JobKind::Copy(offer), Ok(done)) => {
+                offer().map(|written| Extracted { written, ..done })
+            }
             (_, result) => result,
         };
         let succeeded = result.is_ok();
@@ -392,7 +403,7 @@ pub fn start<R: Runtime>(
                     written: done.written,
                     skipped: done.skipped,
                 },
-                (kind == JobKind::Extract).then_some((done.top_level, false)),
+                reveal.then_some((done.top_level, false)),
             ),
             Err(AppError::Cancelled) => (JobEvent::Cancelled, None),
             Err(error) => (JobEvent::Failed { error }, None),
@@ -403,6 +414,7 @@ pub fn start<R: Runtime>(
             destination.display()
         );
         state.jobs.end(job, reveal);
+        crate::session::refresh_if_changed(&app, true);
         then(succeeded);
         let _ = events.send(event);
     });
@@ -497,39 +509,111 @@ pub fn start_create<R: Runtime>(
     true
 }
 
-/// What `start_add` adds, and where.
-pub struct AddJob {
-    /// The session the archive was opened in: refreshed once the files are in.
+/// A change to the open archive.
+pub struct ChangeJob {
+    /// The session the archive was opened in: refreshed once it is changed.
     pub session: SessionId,
-    pub target: Target<NodeId>,
-    pub sources: Vec<PathBuf>,
+    pub archive: Arc<Archive>,
+    pub password: Option<Arc<Password>>,
+    pub what: What,
 }
 
-impl AddJob {
-    pub fn request(&self) -> update::Request<'_> {
+pub enum What {
+    /// Files from the disk, into a folder.
+    Add {
+        sources: Vec<PathBuf>,
+        into: NodeId,
+        on_conflict: Option<ConflictChoice>,
+    },
+    Edit(Change),
+}
+
+impl ChangeJob {
+    /// Everything that can be refused before the job starts.
+    pub fn check(&self) -> Result<(), AppError> {
+        match &self.what {
+            What::Add {
+                sources,
+                into,
+                on_conflict,
+            } => update::check(&self.addition(sources, *into, *on_conflict)),
+            What::Edit(change) => edit::check(&self.edit(change)),
+        }
+    }
+
+    fn addition<'a>(
+        &'a self,
+        sources: &'a [PathBuf],
+        into: NodeId,
+        on_conflict: Option<ConflictChoice>,
+    ) -> update::Request<'a> {
         update::Request {
-            archive: &self.target.archive,
-            sources: &self.sources,
-            into: self.target.what,
-            password: self.target.password.as_deref(),
+            archive: &self.archive,
+            sources,
+            into,
+            password: self.password.as_deref(),
             exclude_mac: true,
+            on_conflict,
         }
     }
 
-    /// The folder they go into, by name: the archive's for its root.
+    fn edit<'a>(&'a self, change: &'a Change) -> edit::Request<'a> {
+        edit::Request {
+            archive: &self.archive,
+            change,
+            password: self.password.as_deref(),
+        }
+    }
+
+    /// What the card names: the folder things go into (the archive's name
+    /// for its root), or the single item changed, else nothing.
     fn shown(&self) -> String {
-        let archive = &self.target.archive;
-        match self.target.what {
-            NodeId::ROOT => archive.name.clone(),
-            dir => archive.tree.node(dir).name.to_string(),
+        let name = |id: NodeId| match id {
+            NodeId::ROOT => self.archive.name.clone(),
+            id => self.archive.tree.node(id).name.to_string(),
+        };
+        match &self.what {
+            What::Add { into, .. } | What::Edit(Change::Move { into, .. }) => name(*into),
+            What::Edit(Change::Delete { nodes }) => match nodes.as_slice() {
+                [one] => name(*one),
+                _ => String::new(),
+            },
+            What::Edit(Change::Rename { name, .. } | Change::NewFolder { name, .. }) => {
+                name.trim().to_owned()
+            }
+        }
+    }
+
+    async fn run<R: Runtime>(
+        &self,
+        engine: &Engine,
+        journal: &Journal,
+        reporter: &mut ChannelReporter<R>,
+        cancel: &CancellationToken,
+    ) -> Result<Updated, AppError> {
+        match &self.what {
+            What::Add {
+                sources,
+                into,
+                on_conflict,
+            } => {
+                let request = self.addition(sources, *into, *on_conflict);
+                update::add(engine, &request, journal, reporter, cancel).await
+            }
+            What::Edit(change) => {
+                edit::edit(engine, &self.edit(change), journal, reporter, cancel).await
+            }
         }
     }
 }
 
-/// Starts adding files to the open archive. `false`: another job runs. Once
-/// they are in, the archive is read again and shown in the same folder,
-/// before `Done` is sent.
-pub fn start_add<R: Runtime>(app: &AppHandle<R>, events: Channel<JobEvent>, work: AddJob) -> bool {
+/// Starts changing the open archive. `false`: another job runs. Once it is
+/// written, the archive is shown again, in the same folder, before `Done`.
+pub fn start_change<R: Runtime>(
+    app: &AppHandle<R>,
+    events: Channel<JobEvent>,
+    work: ChangeJob,
+) -> bool {
     let state = app.state::<AppState>();
     let Some((job, cancel)) = state.jobs.begin() else {
         return false;
@@ -549,64 +633,40 @@ pub fn start_add<R: Runtime>(app: &AppHandle<R>, events: Channel<JobEvent>, work
         };
         let result = match state.engine() {
             Ok(engine) => {
-                let added = update::add(
-                    &engine,
-                    &work.request(),
-                    &state.journal,
-                    &mut reporter,
-                    &cancel,
-                )
-                .await;
-                match added {
-                    Ok(added) if added.added > 0 => {
-                        refresh(&app, &engine, &work).await;
-                        Ok(added)
-                    }
-                    other => other,
-                }
+                work.run(&engine, &state.journal, &mut reporter, &cancel)
+                    .await
             }
             Err(e) => Err(AppError::io("private folder", e)),
         };
-        drop(work);
         let event = match result {
-            Ok(added) => JobEvent::Done {
-                written: added.added,
-                skipped: added.skipped,
-            },
+            Ok(updated) => {
+                let done = JobEvent::Done {
+                    written: updated.count,
+                    skipped: updated.skipped,
+                };
+                if let Some(archive) = updated.archive {
+                    let fresh = Fresh {
+                        archive: *archive,
+                        items: updated.items,
+                        moved: updated.moved,
+                        foreign: false,
+                    };
+                    if let Some(event) = state.sessions.refreshed(work.session, fresh) {
+                        let _ = app.emit("archive", &event);
+                    }
+                }
+                done
+            }
             Err(AppError::Cancelled) => JobEvent::Cancelled,
             Err(error) => JobEvent::Failed { error },
         };
         #[cfg(debug_assertions)]
-        eprintln!("[furozip] job {job} add: {event:?}");
+        eprintln!("[furozip] job {job} change: {event:?}");
         state.jobs.end(job, None);
+        crate::session::refresh_if_changed(&app, true);
         let _ = events.send(event);
     });
     true
-}
-
-/// Reads the archive again and shows it in the folder the files went into.
-/// Should that fail, it is opened anew, as from the Finder.
-async fn refresh<R: Runtime>(app: &AppHandle<R>, engine: &Engine, work: &AddJob) {
-    let archive = &work.target.archive;
-    let password = work.target.password.as_deref();
-    let dir = match work.target.what {
-        NodeId::ROOT => Vec::new(),
-        dir => archive.tree.raw_path(dir),
-    };
-    let sessions = &app.state::<AppState>().sessions;
-    match Archive::open(engine, &archive.path, password, None).await {
-        Ok(Opened::Open(fresh)) => {
-            if let Some(event) = sessions.refreshed(work.session, *fresh, &dir) {
-                let _ = app.emit("archive", &event);
-            }
-        }
-        _ => {
-            if sessions.updatable() == Some(work.session) {
-                sessions.forget(work.session);
-                crate::session::open(app, archive.path.clone());
-            }
-        }
-    }
 }
 
 /// The copy is the user's to look at, not to edit: changes would be lost

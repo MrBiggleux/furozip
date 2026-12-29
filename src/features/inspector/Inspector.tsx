@@ -27,7 +27,9 @@ export function Inspector({ session, archiveName, formatLabel, view, ranges }: P
   const t = useT();
   // a string, so that the debounce restarts only when the selection really changes
   const wanted = useDebounced(view === null ? "" : JSON.stringify([view, ranges]), 120);
-  const [inspection, setInspection] = useState<Inspection | null>(null);
+  // with the session it came from: the same id is another entry in the next one
+  const [answer, setAnswer] = useState<{ session: number; inspection: Inspection } | null>(null);
+  const inspection = answer?.inspection;
   // bumped when the password arrives: the same selection is asked again
   const [generation, setGeneration] = useState(0);
 
@@ -38,7 +40,7 @@ export function Inspector({ session, archiveName, formatLabel, view, ranges }: P
     let live = true;
     commands.inspect(session, viewId, selected).then(
       (result) => {
-        if (live && result) setInspection(result);
+        if (live && result) setAnswer({ session, inspection: result });
       },
       () => {},
     );
@@ -51,8 +53,8 @@ export function Inspector({ session, archiveName, formatLabel, view, ranges }: P
     <aside className="inspector" aria-label={t("inspector.label")}>
       {inspection?.kind === "entry" && (
         <Entry
-          key={`${inspection.details.id}:${generation}`}
-          session={session}
+          key={`${answer?.session}:${inspection.details.id}:${generation}`}
+          session={answer?.session ?? session}
           details={inspection.details}
           archiveName={archiveName}
           formatLabel={formatLabel}

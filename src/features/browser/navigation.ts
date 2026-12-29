@@ -20,6 +20,37 @@ export interface Place {
   page: number;
 }
 
+/** What the keyboard does to the entries selected, in the list and in the folder tree. */
+export type EntryCommand = "rename" | "delete" | "copy" | "cut" | "paste";
+
+/** ⌘ stands for Ctrl outside macOS. A plain Backspace goes to the parent folder: see `navigate`. */
+export function entryCommand(e: {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}): EntryCommand | null {
+  if (e.shiftKey || e.altKey) return null;
+  const cmd = e.metaKey || e.ctrlKey;
+  switch (e.key) {
+    case "F2":
+      return "rename";
+    case "Delete":
+      return "delete";
+    case "Backspace":
+      return cmd ? "delete" : null;
+    case "c":
+      return cmd ? "copy" : null;
+    case "x":
+      return cmd ? "cut" : null;
+    case "v":
+      return cmd ? "paste" : null;
+    default:
+      return null;
+  }
+}
+
 export function navigate(key: string, mods: { cmd: boolean; shift: boolean }, place: Place): Navigation | null {
   const { active: at, count, columns, page } = place;
   const tiles = columns > 1;

@@ -7,6 +7,7 @@ use furozip_core::temp::PrivateTemp;
 
 use crate::add::Additions;
 use crate::create::Creations;
+use crate::edit::Copies;
 use crate::jobs::Jobs;
 use crate::locales;
 use crate::prefs::{Choices, Preferences, resolve_language};
@@ -26,6 +27,8 @@ pub struct AppState {
     pub creations: Creations,
     /// Files and folders offered to the open archive.
     pub additions: Additions,
+    /// The entries copied last, extracted for the clipboard.
+    pub copies: Copies,
     /// Staging folders in use, swept at startup and at quit.
     pub journal: Journal,
     /// The update offered, downloading or installed.
